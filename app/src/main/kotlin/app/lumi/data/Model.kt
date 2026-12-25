@@ -40,6 +40,8 @@ data class Series(
     val cropY: Float? = null,
     /** Wide art from AniList. */
     val bannerUrl: String? = null,
+    /** Where the user moved the banner to, from 0 to 1. */
+    val bannerX: Float? = null,
     /** When AniList was last asked, so a series without a banner isn't asked about every time. */
     val bannerCheckedAt: Long = 0,
 )
@@ -86,6 +88,8 @@ data class SeriesCard(
     val unread: Int,
     val fresh: Int,
     val total: Int,
+    /** Whether any chapter was read or started. */
+    val begun: Boolean,
 ) {
     val caughtUp: Boolean get() = unread == 0
 }

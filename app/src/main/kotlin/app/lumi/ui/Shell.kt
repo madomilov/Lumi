@@ -1,5 +1,15 @@
 package app.lumi.ui
 
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.BoxScope
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -106,6 +116,9 @@ class Shell(private val nav: NavHostController?) {
 
     internal class Toast(val text: String, val action: String?, val onAction: () -> Unit)
 
+    /** The screen that has art behind the status bar now, if any. The clock and battery are white then. */
+    var artOnTop by mutableStateOf<Any?>(null)
+
     fun open(screen: Screen) {
         hideSheet()
         nav?.navigate(screen) { launchSingleTop = true }
@@ -175,6 +188,23 @@ fun Modifier.sharedCover(seriesId: Long): Modifier {
     }
 }
 
+/** Tells the app whether the art of this screen is behind the status bar. Draws a strip of paper there when it isn't. */
+@Composable
+fun BoxScope.StatusStrip(art: () -> Boolean) {
+    val shell = LocalShell.current
+    val me = remember { Any() }
+    val on by remember { derivedStateOf(art) }
+    DisposableEffect(on) {
+        if (on) shell.artOnTop = me
+        onDispose { if (shell.artOnTop === me) shell.artOnTop = null }
+    }
+    val paper = Lumi.colors.paper
+    Box(
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+            .background(if (on) Brush.verticalGradient(listOf(Color(0x7315131C), Color.Transparent)) else SolidColor(paper)),
+    )
+}
+
 private class Tab(val screen: Screen, val name: String, val icon: LumiIcon)
 
 private val tabs = listOf(
@@ -189,6 +219,14 @@ fun LumiRoot(nav: NavHostController = rememberNavController()) {
     val shell = remember(nav) { Shell(nav) }
     val entry by nav.currentBackStackEntryAsState()
     val tab = tabs.find { t -> entry?.destination?.hasRoute(t.screen::class) == true }
+
+    val night = Lumi.colors.night
+    val art = shell.artOnTop != null
+    val window = LocalActivity.current?.window
+    val view = LocalView.current
+    LaunchedEffect(night, art) {
+        if (window != null) WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !night && !art
+    }
 
     CompositionLocalProvider(LocalShell provides shell) {
         Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) {

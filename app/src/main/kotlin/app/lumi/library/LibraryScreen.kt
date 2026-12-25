@@ -1,40 +1,65 @@
 package app.lumi.library
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lumi.data.SeriesCard
 import app.lumi.lumi
 import app.lumi.sources.rememberAddSource
 import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
+import app.lumi.ui.StatusStrip
+import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.EmptyPage
 import app.lumi.ui.components.Icons
 import app.lumi.ui.components.Pencil
 import app.lumi.ui.components.SlantButton
 import app.lumi.ui.components.Txt
 import app.lumi.ui.theme.Ink
+import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
+import app.lumi.updates.words
+import kotlinx.coroutines.launch
 
 /** The first comic page, before anything is drawn on it. */
-private val blankPage = Pencil(
+internal val blankPage = Pencil(
     412f, 476f,
     bold = listOf(
         "M10 76L402 76L402 262L10 296Z", "M10 308L206 291L186 460L10 460Z", "M218 290L402 274L402 460L198 460Z",
@@ -48,16 +73,120 @@ private val blankPage = Pencil(
     ),
 )
 
+/** Panels hang out of their rows by up to this much, so rows have to be drawn a bit before they're due. */
+private const val HANG = 26
+
 @Composable
 fun LibraryScreen() {
+    val parts = LocalContext.current.lumi
+    val model = viewModel { LibraryModel(parts) }
+    val cards by model.cards.collectAsStateWithLifecycle()
+    val all = cards ?: return
+    if (all.isEmpty()) Blank() else Page(model, all)
+}
+
+@Composable
+private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
+    val parts = LocalContext.current.lumi
+    val shell = LocalShell.current
+    val act = remember(shell) { SeriesActions(parts, shell) }
+    val next by model.next.collectAsStateWithLifecycle()
+    val list = rememberLazyListState()
+
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        val width = maxWidth.value
+        val height = maxHeight.value
+        val page = remember(cards, width, height) { layOutLibrary(cards, width, height, { it.unread }, { it.fresh }, { it.begun }) }
+        val hero = page.lit.first().panels.first().item
+        LaunchedEffect(hero.series.id) { model.showOnTop(hero.series.id) }
+
+        @Composable
+        fun RowOf(row: PageRow<SeriesCard>) = Box(Modifier.fillMaxWidth().height(row.height.dp)) {
+            row.panels.forEach { p ->
+                val s = p.item.series
+                Panel(
+                    p,
+                    next.takeIf { p.kind == PanelKind.Hero && it?.seriesId == s.id },
+                    onOpen = { shell.open(Screen.Series(s.id)) },
+                    onHold = { act.panelMenu(p.item, p.quad) },
+                    onRead = { shell.open(Screen.Reader(it.id)) },
+                )
+            }
+        }
+
+        LazyColumn(
+            Modifier.layout { measurable, limits ->
+                val more = HANG.dp.roundToPx()
+                val content = measurable.measure(limits.copy(minHeight = limits.maxHeight + 2 * more, maxHeight = limits.maxHeight + 2 * more))
+                layout(limits.maxWidth, limits.maxHeight) { content.place(0, -more) }
+            },
+            list,
+            contentPadding = PaddingValues(top = HANG.dp, bottom = (HANG + 10).dp),
+        ) {
+            items(page.lit, key = { it.panels.first().item.series.id }) { RowOf(it) }
+            item(key = "caught up") { CaughtUpHead(page.ink.isNotEmpty() || hero.caughtUp, page.overhang) }
+            items(page.ink, key = { it.panels.first().item.series.id }) { RowOf(it) }
+        }
+        Header(Modifier.layout { measurable, limits ->
+            // Scrolls away with the page.
+            val content = measurable.measure(limits)
+            val up = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else Int.MAX_VALUE / 2
+            layout(content.width, content.height) { if (up < 2 * content.height) content.place(0, -up) }
+        })
+        StatusStrip { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 380 * list.density() }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListState.density() = layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.size / 460f } ?: 3f
+
+/** Lumi's name. The settings button joins it in step 6. */
+@Composable
+private fun Header(modifier: Modifier = Modifier) = Row(
+    modifier.fillMaxWidth().statusBarsPadding().padding(14.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+) { NameMark() }
+
+@Composable
+private fun CaughtUpHead(some: Boolean, overhang: Float) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = (overhang + 16).dp, bottom = 34.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Txt(if (some) "Caught up" else "Nothing caught up yet", Modifier.semantics { heading() }, LumiType.heading)
+            Txt(if (some) "Waiting for new chapters." else "Series you finish turn to ink here.", Modifier.padding(top = 3.dp), LumiType.small, Lumi.colors.ink2)
+        }
+        CheckNow()
+    }
+}
+
+/** Asks all sources for new chapters now. */
+@Composable
+fun CheckNow(modifier: Modifier = Modifier) {
+    val parts = LocalContext.current.lumi
+    val shell = LocalShell.current
+    val running by parts.checker.running.collectAsStateWithLifecycle()
+    val turn = if (running && !Lumi.calm) {
+        rememberInfiniteTransition(label = "check").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), "turn").value
+    } else 0f
+    SlantButton(
+        if (running) "Checking" else "Check now",
+        { parts.scope.launch { shell.say(parts.checker.check().words()) } },
+        modifier, Icons.Refresh, ButtonKind.Soft, compact = true, enabled = !running, iconModifier = Modifier.rotate(turn),
+    )
+}
+
+@Composable
+private fun Blank() {
     val shell = LocalShell.current
     val sources by LocalContext.current.lumi.sources.entries.collectAsStateWithLifecycle()
     val addSource = rememberAddSource()
     val count = sources?.count { it.on } ?: return
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 14.dp)) {
-        NameMark(Modifier.padding(start = 14.dp))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Header()
         if (count > 0) {
-            EmptyPage(blankPage, "Nothing on the page yet", "${if (count == 1) "1 source" else "$count sources"} ready. Search ${if (count == 1) "it" else "them"} and open something to read.") {
+            EmptyPage(blankPage, "Nothing on the page yet", "${if (count == 1) "1 source" else "$count sources"} ready. Search ${if (count == 1) "it" else "them"} and the series you add will fill these panels.") {
                 SlantButton("Find a series", { shell.openTab(Screen.Search) }, icon = Icons.Search)
             }
         } else {

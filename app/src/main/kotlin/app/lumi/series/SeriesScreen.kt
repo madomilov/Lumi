@@ -1,5 +1,25 @@
 package app.lumi.series
 
+import kotlinx.coroutines.launch
+import app.lumi.ui.components.SeriesArt
+import app.lumi.ui.components.LumiIcon
+import app.lumi.ui.components.IconButton
+import app.lumi.ui.components.Icon
+import app.lumi.ui.components.Drawn
+import app.lumi.ui.StatusStrip
+import app.lumi.library.askWhereYouAre
+import app.lumi.library.Shade
+import app.lumi.library.SeriesActions
+import app.lumi.engine.SourceEntry
+import app.lumi.data.rhythm
+import app.lumi.data.DownloadState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +68,6 @@ import app.lumi.ui.Screen
 import app.lumi.ui.components.BoxButton
 import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.ChapterNumber
-import app.lumi.ui.components.CoverArt
 import app.lumi.ui.components.CoverTitle
 import app.lumi.ui.components.Hairline
 import app.lumi.ui.components.Icons
@@ -92,55 +111,130 @@ fun SeriesScreen(seriesId: Long) {
         return
     }
     val shown = remember(list, model.oldestFirst) { if (model.oldestFirst) list else list.asReversed() }
+    val act = remember(shell) { SeriesActions(parts, shell) }
+    val entries by parts.sources.entries.collectAsStateWithLifecycle()
+    val source = entries?.find { it.source.id == s.sourceId }
+    val unread = remember(list) { list.count { !it.read } }
+    val scroll = rememberLazyListState()
+    val heroEnd = with(LocalDensity.current) { (HERO - SKEW).roundToPx() }
 
-    LazyColumn(Modifier.fillMaxSize().background(Lumi.colors.paper)) {
-        item { Hero(s, shell::back) }
-        item {
-            Column(Modifier.padding(horizontal = LumiShape.margin)) {
-                if (!s.author.isNullOrEmpty()) Txt("By ${s.author}", style = anek(17f, 600, lineHeight = 1.4f))
-                Txt(statusText(s.status), Modifier.padding(bottom = 16.dp), color = Lumi.colors.ink2)
-                model.problem?.let { Notice(it, Modifier.padding(bottom = 16.dp), "Try again", model::refresh) }
-                ReadButton(list, model.loading) { shell.open(Screen.Reader(it.id)) }
-                Description(s)
+    Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) {
+        LazyColumn(Modifier.fillMaxSize(), scroll) {
+            item {
+                Hero(s, s.inLibrary && list.isNotEmpty() && unread == 0, shell::back, if (s.inLibrary) ({ act.seriesMenu(s, unread) }) else null)
             }
+            item {
+                Column(Modifier.padding(horizontal = LumiShape.margin)) {
+                    if (!s.author.isNullOrEmpty()) Txt("By ${s.author}", style = anek(17f, 600, lineHeight = 1.4f))
+                    Txt((if (s.status == SManga.ONGOING || s.status == SManga.UNKNOWN) list.rhythm() else null) ?: statusText(s.status), Modifier.padding(bottom = 16.dp), color = Lumi.colors.ink2)
+                    if (entries != null && (source == null || !source.on)) SourceOff(source, s.inLibrary)
+                    else model.problem?.let { Notice(it, Modifier.padding(bottom = 16.dp), "Try again", model::refresh) }
+                    if (s.inLibrary) {
+                        ReadButton(list, model.loading) { shell.open(Screen.Reader(it.id)) }
+                        Toggles(s, act)
+                    } else {
+                        SlantButton("Add to library", { shell.askWhereYouAre(parts, s.id) }, Modifier.fillMaxWidth(), icon = Icons.Plus)
+                        val first = list.nextUp() ?: list.firstOrNull()
+                        if (first != null) {
+                            val again = if (first.started) "Continue ${first.short}" else if (first === list.first()) "Read ${first.short} first" else "Read ${first.short}"
+                            SlantButton(again, { shell.open(Screen.Reader(first.id)) }, Modifier.fillMaxWidth().padding(top = 8.dp), kind = ButtonKind.Soft)
+                        }
+                        Box(Modifier.height(16.dp))
+                    }
+                    Description(s)
+                }
+            }
+            item {
+                Hairline()
+                val others = entries.orEmpty().any { it.on && it.source.id != s.sourceId }
+                val change = s.inLibrary && others
+                Row2(
+                    source?.source?.name ?: "Source removed",
+                    if (change) "Loads from this source. Tap to change it" else "Loads from this source",
+                    onClick = if (change) ({ shell.changeSource(parts, s) }) else null,
+                ) { if (change) Icon(Icons.Next) }
+                Hairline()
+            }
+            item { ChaptersHead(list, model, s.inLibrary) }
+            items(shown, key = { it.id }) { c ->
+                ChapterRow(c, { shell.open(Screen.Reader(c.id)) }, { act.chapterMenu(c, first = c.position == 0) })
+            }
+            item { Box(Modifier.navigationBarsPadding().height(30.dp)) }
         }
-        item {
-            Hairline()
-            Row2(parts.sources.name(s.sourceId) ?: "Source removed", "Loads from this source")
-            Hairline()
-        }
-        item { ChaptersHead(list, model) }
-        items(shown, key = { it.id }) { c -> ChapterRow(c) { shell.open(Screen.Reader(c.id)) } }
-        item { Box(Modifier.navigationBarsPadding().height(30.dp)) }
+        StatusStrip { scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset < heroEnd }
+    }
+}
+
+/** The three switches below the main button. */
+@Composable
+private fun Toggles(s: Series, act: SeriesActions) = Row(
+    Modifier.fillMaxWidth().padding(bottom = 18.dp).height(IntrinsicSize.Max),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Toggle(Icons.Check, "In library", true, Modifier.weight(1f)) { act.remove(s) }
+    Toggle(Icons.Pin, if (s.pinned) "Pinned" else "Pin", s.pinned, Modifier.weight(1f)) { act.pin(s) }
+    Toggle(Icons.Bell, if (s.alerts) "Alerts on" else "Alerts off", s.alerts, Modifier.weight(1f)) { act.alerts(s) }
+}
+
+@Composable
+private fun Toggle(icon: LumiIcon, text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = Lumi.colors
+    Column(
+        modifier.fillMaxHeight().toggleable(on, null, null, role = Role.Switch) { onClick() }.background(if (on) c.blue else c.wash)
+            .heightIn(min = 66.dp).padding(start = 4.dp, end = 4.dp, top = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, color = if (on) c.onBlue else c.ink, on = on)
+        Txt(text, style = anek(14f, 600), color = if (on) c.onBlue else c.ink, maxLines = 1)
     }
 }
 
 @Composable
-private fun Hero(s: Series, onBack: () -> Unit) {
+private fun SourceOff(source: SourceEntry?, inLibrary: Boolean) {
+    val parts = LocalContext.current.lumi
+    val shell = LocalShell.current
+    val end = if (inLibrary) "Only chapters on this phone will open." else "Its chapters won't open."
+    if (source != null) {
+        Notice("${source.source.name} is turned off. $end", Modifier.padding(bottom = 16.dp), "Turn on") {
+            parts.scope.launch { parts.sources.setOn(source.source.id, true); shell.say("${source.source.name} is on.") }
+        }
+    } else {
+        Notice("Its source is removed. $end", Modifier.padding(bottom = 16.dp), "Go to Sources") { shell.openTab(Screen.Sources) }
+    }
+}
+
+@Composable
+private fun Hero(s: Series, ink: Boolean, onBack: () -> Unit, onMore: (() -> Unit)?) {
     val c = Lumi.colors
     Box(Modifier.fillMaxWidth().height(HERO)) {
         Box(
             Modifier.fillMaxSize().sharedCover(s.id).drawWithContent {
                 drawContent()
                 val w = LumiShape.artLine.toPx()
-                drawLine(c.line, Offset(0f, size.height - w / 2), Offset(size.width, size.height - SKEW.toPx() - w / 2), w)
+                drawLine(c.line, Offset(0f, size.height), Offset(size.width, size.height - SKEW.toPx()), w)
             }.clip(HeroShape),
-        ) { CoverArt(s.coverUrl, s.sourceId, Modifier.fillMaxSize(), cropX = s.cropX, cropY = s.cropY) }
+        ) {
+            SeriesArt(s, Modifier.fillMaxSize(), if (ink) Drawn.Ink else Drawn.Colour)
+            Shade(.7f)
+        }
         BoxButton(Icons.Back, "Back", onBack, Modifier.statusBarsPadding().padding(14.dp))
-        CoverTitle(s.title, 46f, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 58.dp, end = 60.dp).semantics { heading() })
+        if (onMore != null) BoxButton(Icons.More, "More options", onMore, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(14.dp))
+        val room = LocalConfiguration.current.screenWidthDp.dp * .8f
+        CoverTitle(s.title, 56f, room, 190.dp, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 58.dp).semantics { heading() })
     }
 }
 
 @Composable
 private fun ReadButton(chapters: List<Chapter>, loading: Boolean, onRead: (Chapter) -> Unit) {
     val next = remember(chapters) { chapters.nextUp() }
-    val wide = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+    val wide = Modifier.fillMaxWidth().padding(bottom = 10.dp)
     when {
         next != null -> {
             val word = if (next.started) "Continue" else if (chapters.any { it.read }) "Read" else "Start"
             SlantButton("$word ${next.short}", { onRead(next) }, wide, icon = Icons.Play)
         }
-        chapters.isNotEmpty() -> SlantButton("Read again from ${chapters.first().short}", { onRead(chapters.first()) }, wide, kind = ButtonKind.Soft)
+        chapters.isNotEmpty() -> SlantButton("Caught up. Read again from ${chapters.first().numberText ?: "the start"}", { onRead(chapters.first()) }, wide, kind = ButtonKind.Soft)
         loading -> SlantButton("Loading chapters", {}, wide, kind = ButtonKind.Soft, enabled = false)
     }
 }
@@ -164,7 +258,7 @@ private fun Description(s: Series) {
 }
 
 @Composable
-private fun ChaptersHead(chapters: List<Chapter>, model: SeriesModel) {
+private fun ChaptersHead(chapters: List<Chapter>, model: SeriesModel, inLibrary: Boolean) {
     Row(
         Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -176,6 +270,7 @@ private fun ChaptersHead(chapters: List<Chapter>, model: SeriesModel) {
             val small = when {
                 model.loading -> "Looking for new ones"
                 chapters.isEmpty() -> "None yet"
+                !inLibrary -> "Not in your library"
                 unread == 0 -> "All read"
                 else -> "$unread to read"
             }
@@ -188,11 +283,11 @@ private fun ChaptersHead(chapters: List<Chapter>, model: SeriesModel) {
 }
 
 @Composable
-private fun ChapterRow(chapter: Chapter, onClick: () -> Unit) {
+private fun ChapterRow(chapter: Chapter, onClick: () -> Unit, onMore: () -> Unit) {
     val c = Lumi.colors
     val color = if (chapter.read) c.ink2 else c.ink
     Row(
-        Modifier.fillMaxWidth().tap(onClick = onClick).heightIn(min = 64.dp).padding(start = 18.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
+        Modifier.fillMaxWidth().tap(onClick = onClick).heightIn(min = 64.dp).padding(start = 18.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -202,6 +297,10 @@ private fun ChapterRow(chapter: Chapter, onClick: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (chapter.fresh) NewTag()
                 Txt(if (chapter.started) "${(chapter.progress * 100).toInt()}% read" else ago(chapter.uploadedAt), style = LumiType.small, color = c.ink2)
+                if (chapter.download == DownloadState.Done) {
+                    Icon(Icons.Phone, size = 15.dp, color = c.blueInk)
+                    Txt("On phone", style = LumiType.small, color = c.ink2)
+                }
             }
             if (chapter.started) {
                 Box(Modifier.padding(top = 6.dp).widthIn(max = 210.dp).fillMaxWidth().height(4.dp).background(c.hair)) {
@@ -209,6 +308,7 @@ private fun ChapterRow(chapter: Chapter, onClick: () -> Unit) {
                 }
             }
         }
+        IconButton(Icons.More, "Options for ${chapter.short}", onMore, color = c.ink2)
     }
 }
 

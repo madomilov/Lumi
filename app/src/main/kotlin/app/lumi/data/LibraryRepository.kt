@@ -90,14 +90,49 @@ class LibraryRepository(private val db: LumiDatabase, private val sourceOf: susp
 
     /**
      * Adds a series to the library. [startAt] is the chapter the user is on: everything before it
-     * counts as read, and downloads start from there. Null means from the beginning.
+     * counts as read, and downloads start from there. Null means from the beginning. With [caughtUp],
+     * every chapter counts as read.
      */
-    suspend fun add(seriesId: Long, startAt: Chapter? = null) = db.withTransaction {
+    suspend fun add(seriesId: Long, startAt: Chapter? = null, caughtUp: Boolean = false) = db.withTransaction {
         val series = seriesDao.get(seriesId) ?: return@withTransaction
         val now = System.currentTimeMillis()
         seriesDao.update(series.copy(inLibrary = true, addedAt = now, lastReadAt = maxOf(series.lastReadAt, now)))
-        if (startAt != null) {
-            chapterDao.markRead(chapterDao.of(seriesId).filter { it.position < startAt.position && !it.read }.map { it.id })
+        if (startAt != null || caughtUp) {
+            markRead(chapterDao.of(seriesId).filter { !it.read && (caughtUp || it.position < startAt!!.position) })
+        }
+    }
+
+    /** Remembers a series and its chapters as they are now. Call the result to put them back. */
+    suspend fun remember(seriesId: Long): suspend () -> Unit {
+        val series = seriesDao.get(seriesId)
+        val chapters = chapterDao.of(seriesId)
+        return {
+            db.withTransaction {
+                if (series != null) seriesDao.update(series)
+                chapterDao.update(chapters)
+            }
+        }
+    }
+
+    /**
+     * Loads a library series from another source from now on. Chapters are matched by their number, so
+     * what was read stays read.
+     *
+     * @throws IllegalStateException if that source's copy is already in the library
+     */
+    suspend fun move(seriesId: Long, source: Source, found: SManga) = withContext(Dispatchers.IO) {
+        // Everything that can fail comes first, so nothing changes when it does.
+        val update = source.getMangaUpdate(found, emptyList(), fetchDetails = true, fetchChapters = true)
+        if (update.chapters.isEmpty()) throw java.io.IOException("It has no chapters there.")
+        db.withTransaction {
+            val series = seriesDao.get(seriesId) ?: return@withTransaction
+            val copy = seriesDao.get(source.id, found.url)
+            if (copy != null && copy.id != seriesId) {
+                check(!copy.inLibrary) { "The copy from ${source.name} is already in your library." }
+                seriesDao.delete(copy.id)
+            }
+            seriesDao.update(series.copy(sourceId = source.id, url = found.url))
+            merge(seriesId, update.manga, update.chapters)
         }
     }
 
@@ -110,6 +145,7 @@ class LibraryRepository(private val db: LumiDatabase, private val sourceOf: susp
     suspend fun setPinned(id: Long, on: Boolean) = seriesDao.setPinned(id, on)
     suspend fun setAlerts(id: Long, on: Boolean) = seriesDao.setAlerts(id, on)
     suspend fun setCrop(id: Long, x: Float?, y: Float?) = seriesDao.setCrop(id, x, y)
+    suspend fun setBannerCrop(id: Long, x: Float?) = seriesDao.setBannerCrop(id, x)
 
     suspend fun savePlace(chapter: Chapter, page: Int, offset: Float, progress: Float) = db.withTransaction {
         val now = System.currentTimeMillis()

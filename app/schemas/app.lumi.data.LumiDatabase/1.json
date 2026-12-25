@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "f73e84840eb368a1c4e9526469225b78",
+    "identityHash": "546f1410c055198104f095279e330d85",
     "entities": [
       {
         "tableName": "series",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sourceId` INTEGER NOT NULL, `url` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, `artist` TEXT, `description` TEXT, `genres` TEXT, `status` INTEGER NOT NULL, `coverUrl` TEXT, `memo` TEXT NOT NULL, `inLibrary` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `alerts` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, `lastReadAt` INTEGER NOT NULL, `checkedAt` INTEGER NOT NULL, `cropX` REAL, `cropY` REAL, `bannerUrl` TEXT, `bannerCheckedAt` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sourceId` INTEGER NOT NULL, `url` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, `artist` TEXT, `description` TEXT, `genres` TEXT, `status` INTEGER NOT NULL, `coverUrl` TEXT, `memo` TEXT NOT NULL, `inLibrary` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `alerts` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, `lastReadAt` INTEGER NOT NULL, `checkedAt` INTEGER NOT NULL, `cropX` REAL, `cropY` REAL, `bannerUrl` TEXT, `bannerX` REAL, `bannerCheckedAt` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -119,6 +119,11 @@
             "fieldPath": "bannerUrl",
             "columnName": "bannerUrl",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "bannerX",
+            "columnName": "bannerX",
+            "affinity": "REAL"
           },
           {
             "fieldPath": "bannerCheckedAt",
@@ -336,7 +341,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f73e84840eb368a1c4e9526469225b78')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '546f1410c055198104f095279e330d85')"
     ]
   }
 }

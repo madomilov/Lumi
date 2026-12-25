@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -27,9 +28,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.lumi.data.Series
 import app.lumi.engine.SourceImage
 import app.lumi.ui.theme.Ink
 import app.lumi.ui.theme.Lumi
@@ -80,8 +85,23 @@ fun CoverArt(
     drawn: Drawn = Drawn.Colour,
     cropX: Float? = null,
     cropY: Float? = null,
-) {
-    var ready by remember(url) { mutableStateOf(false) }
+    onSize: (Size) -> Unit = {},
+) = Art(url?.let { SourceImage(sourceId, it) }, modifier, drawn, cropX ?: .5f, cropY ?: .22f, onSize)
+
+/** The art of a library series. Panels much wider than a cover use its AniList banner, if it has one. */
+@Composable
+fun SeriesArt(s: Series, modifier: Modifier = Modifier, drawn: Drawn = Drawn.Colour, wide: Boolean = false, onSize: (Size) -> Unit = {}) {
+    var failed by remember(s.bannerUrl) { mutableStateOf(false) }
+    if (wide && s.bannerUrl != null && !failed) {
+        Art(s.bannerUrl, modifier, drawn, s.bannerX ?: .5f, .5f, onSize) { failed = true }
+    } else {
+        CoverArt(s.coverUrl, s.sourceId, modifier, drawn, s.cropX, s.cropY, onSize)
+    }
+}
+
+@Composable
+private fun Art(model: Any?, modifier: Modifier, drawn: Drawn, x: Float, y: Float, onSize: (Size) -> Unit, onFail: () -> Unit = {}) {
+    var ready by remember(model) { mutableStateOf(false) }
     val amount by animateFloatAsState(
         if (drawn == Drawn.Ink) 1f else 0f,
         tween(if (Lumi.calm) 0 else LumiMotion.INK),
@@ -89,34 +109,47 @@ fun CoverArt(
     )
     Box(modifier.clipToBounds().background(Lumi.colors.paper), contentAlignment = Alignment.Center) {
         if (!ready) PencilSketch(sketch, Modifier.fillMaxHeight().aspectRatio(104f / 148f, matchHeightConstraintsFirst = true))
-        if (url != null) {
+        if (model != null) {
             AsyncImage(
-                model = SourceImage(sourceId, url),
+                model = model,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                alignment = BiasAlignment((cropX ?: .5f) * 2 - 1, (cropY ?: .22f) * 2 - 1),
+                alignment = BiasAlignment(x * 2 - 1, y * 2 - 1),
                 colorFilter = if (amount > 0f) ink(amount) else null,
-                onState = { ready = it is AsyncImagePainter.State.Success },
+                onState = {
+                    ready = it is AsyncImagePainter.State.Success
+                    if (it is AsyncImagePainter.State.Success) onSize(it.painter.intrinsicSize)
+                    if (it is AsyncImagePainter.State.Error) onFail()
+                },
             )
         }
     }
 }
 
 /**
- * A series title on top of art: heavy, wide, white, with an ink outline. It shrinks from [size] to fit
- * into [maxLines].
+ * A series title on top of art: heavy, wide, white, with an ink outline. It's as large as fits, up to
+ * [size], and never breaks a word unless even the smallest size is too wide.
  */
 @Composable
-fun CoverTitle(text: String, size: Float, modifier: Modifier = Modifier, maxLines: Int = 3) {
-    val style = anek(size, 800, 125f, 1f, -.01f)
-    val fit = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = size.sp, stepSize = 1.sp)
-    val edge = with(LocalDensity.current) { (size * .16f).coerceIn(3.5f, 7f).dp.toPx() }
-    // The line height has to follow the size that fits, so it's set in em.
-    val base = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit(1.02f, androidx.compose.ui.unit.TextUnitType.Em))
-    Box(modifier) {
-        val outline = base.merge(TextStyle(color = Ink, drawStyle = Stroke(edge, join = StrokeJoin.Round)))
-        BasicText(text, Modifier.clearAndSetSemantics {}, outline, overflow = TextOverflow.Ellipsis, maxLines = maxLines, autoSize = fit)
-        BasicText(text, style = base.copy(color = Color.White), overflow = TextOverflow.Ellipsis, maxLines = maxLines, autoSize = fit)
+fun CoverTitle(text: String, size: Float, width: Dp, height: Dp, modifier: Modifier = Modifier, maxLines: Int = 3) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    fun style(at: Float) = anek(at, 800, 125f, 1f, -.01f).copy(lineBreak = LineBreak.Heading)
+    val fits = remember(text, size, width, height, density) {
+        val w = with(density) { width.roundToPx() }
+        val h = with(density) { height.roundToPx() }
+        generateSequence(size) { it - 1f }.takeWhile { it > SMALLEST }.firstOrNull {
+            val l = measurer.measure(text, style(it), maxLines = maxLines, constraints = Constraints(maxWidth = w))
+            !l.hasVisualOverflow && l.size.height <= h && (0 until l.lineCount - 1).all { line -> text[l.getLineEnd(line) - 1].let { c -> !c.isLetterOrDigit() } }
+        } ?: SMALLEST
+    }
+    val edge = with(density) { (fits * .17f).coerceIn(3.2f, 7f).dp.toPx() }
+    Box(modifier.widthIn(max = width)) {
+        val outline = style(fits).merge(TextStyle(color = Ink, drawStyle = Stroke(edge, join = StrokeJoin.Round)))
+        BasicText(text, Modifier.clearAndSetSemantics {}, outline, overflow = TextOverflow.Ellipsis, maxLines = maxLines)
+        BasicText(text, style = style(fits).copy(color = Color.White), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
     }
 }
+
+private const val SMALLEST = 13f

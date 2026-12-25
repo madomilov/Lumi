@@ -22,7 +22,8 @@ private const val CARD = """
     SELECT s.*,
         (SELECT COUNT(*) FROM chapters c WHERE c.seriesId = s.id AND NOT c.read) AS unread,
         (SELECT COUNT(*) FROM chapters c WHERE c.seriesId = s.id AND c.fresh AND NOT c.read) AS fresh,
-        (SELECT COUNT(*) FROM chapters c WHERE c.seriesId = s.id) AS total
+        (SELECT COUNT(*) FROM chapters c WHERE c.seriesId = s.id) AS total,
+        EXISTS (SELECT 1 FROM chapters c WHERE c.seriesId = s.id AND (c.read OR c.progress > 0)) AS begun
     FROM series s
 """
 
@@ -64,6 +65,13 @@ interface SeriesDao {
 
     @Query("UPDATE series SET cropX = :x, cropY = :y WHERE id = :id")
     suspend fun setCrop(id: Long, x: Float?, y: Float?)
+
+    @Query("UPDATE series SET bannerX = :x WHERE id = :id")
+    suspend fun setBannerCrop(id: Long, x: Float?)
+
+    /** Library series that AniList wasn't asked about since [before]. */
+    @Query("SELECT * FROM series WHERE inLibrary AND bannerUrl IS NULL AND bannerCheckedAt < :before ORDER BY lastReadAt DESC")
+    fun withoutBanner(before: Long): Flow<List<Series>>
 
     @Query("UPDATE series SET bannerUrl = :url, bannerCheckedAt = :at WHERE id = :id")
     suspend fun setBanner(id: Long, url: String?, at: Long)

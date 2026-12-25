@@ -1,5 +1,6 @@
 package app.lumi.reader
 
+import app.lumi.library.askWhereYouAre
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -84,6 +85,7 @@ fun EndOfChapter(model: ReaderModel, section: Section, prefs: ReaderSettings) {
 @Composable
 private fun Newest(model: ReaderModel, section: Section, prefs: ReaderSettings) {
     val shell = LocalShell.current
+    val parts = LocalContext.current.lumi
     val series = model.series ?: return
     val finished = series.status == SManga.COMPLETED || series.status == SManga.PUBLISHING_FINISHED
     val left = model.chapters.count { !it.read && it.id != section.chapter.id }
@@ -115,6 +117,7 @@ private fun Newest(model: ReaderModel, section: Section, prefs: ReaderSettings) 
             front,
         )
         if (!finished && series.inLibrary && !series.alerts) button("Tell me about new chapters", Icons.Bell) { model.setAlerts(true) }
+        if (!series.inLibrary) button("Add to library", Icons.Plus) { shell.askWhereYouAre(parts, series.id) }
         LinkButton("Back to library", { shell.openTab(Screen.Library) }, color = front)
     }
 }

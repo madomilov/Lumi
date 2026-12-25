@@ -17,3 +17,11 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **The same chapter from two translators** counts as one: next skips the copy, and reading one marks both.
 - **"48 of 61"** is the place in the list, not the chapter number, because sources skip numbers.
 - **Swiping during auto-scroll** moves the page and auto-scroll carries on. A tap stops it.
+
+## Step 3: library and series pages
+
+- **No face detection.** I looked at the covers of 20 popular manhwa and manhua (from AniList) in their panels. Cropping towards the upper part keeps the faces in view on all of them except one, where a head is cut slightly. Hold a panel and choose "Move the picture" to fix one like that.
+- **Wide panels** show the AniList banner when the title matches exactly, otherwise the cover. 17 of the 20 had one. Lumi asks once per series, and again after 30 days if there was none.
+- **Finished series aren't checked** for new chapters, unless you open their page.
+- **Changing the source** searches your other sources for the same title. Chapters are matched by number, so what you read stays read.
+- **Removing a series** keeps what you read. Adding it again picks up where you were.

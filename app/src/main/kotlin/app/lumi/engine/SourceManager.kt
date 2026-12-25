@@ -21,6 +21,10 @@ import java.io.InputStream
 /** A source and whether it's switched on. */
 data class SourceEntry(val source: Source, val plugin: Plugin.Ready, val on: Boolean)
 
+/** Its name, with the language when [all] has another one with the same name. */
+fun SourceEntry.label(all: List<SourceEntry>): String =
+    if (all.count { it.source.name == source.name } > 1) "${source.name} (${source.lang})" else source.name
+
 /** Every plugin and source on the phone. */
 class SourceManager(
     context: Context,

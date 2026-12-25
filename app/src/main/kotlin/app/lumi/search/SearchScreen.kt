@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lumi.data.count
+import app.lumi.engine.label
 import app.lumi.lumi
 import app.lumi.sources.rememberAddSource
 import app.lumi.ui.LocalShell
@@ -113,8 +114,7 @@ fun SearchScreen() {
                 Chips {
                     Chip("All sources", { model.filter(null) }, selected = model.only == null)
                     on.forEach { e ->
-                        val same = on.count { it.source.name == e.source.name } > 1
-                        Chip(if (same) "${e.source.name} (${e.source.lang})" else e.source.name, { model.filter(e.source.id) }, selected = model.only == e.source.id)
+                        Chip(e.label(on), { model.filter(e.source.id) }, selected = model.only == e.source.id)
                     }
                 }
             }

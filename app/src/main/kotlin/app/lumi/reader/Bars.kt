@@ -245,8 +245,8 @@ fun ChapterMap(strip: StripState, section: Section, modifier: Modifier = Modifie
 
 /** Every chapter, newest first, opened at the one on screen. */
 @Composable
-fun ColumnScope.ChapterList(chapters: List<Chapter>, current: Long?, onPick: (Chapter) -> Unit) {
-    Txt("Chapters", Modifier.padding(start = LumiShape.margin, end = LumiShape.margin, bottom = 8.dp), LumiType.sheetTitle)
+fun ColumnScope.ChapterList(chapters: List<Chapter>, current: Long?, title: Boolean = true, onPick: (Chapter) -> Unit) {
+    if (title) Txt("Chapters", Modifier.padding(start = LumiShape.margin, end = LumiShape.margin, bottom = 8.dp), LumiType.sheetTitle)
     val newest = chapters.asReversed()
     val high = LocalConfiguration.current.screenHeightDp
     val at = newest.indexOfFirst { it.id == current }.coerceAtLeast(0)

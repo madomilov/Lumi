@@ -3,6 +3,7 @@ package app.lumi
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
+import app.lumi.data.Banners
 import app.lumi.data.LibraryRepository
 import app.lumi.data.LumiDatabase
 import app.lumi.data.PageStore
@@ -11,6 +12,7 @@ import app.lumi.data.settingsStore
 import app.lumi.engine.PluginHost
 import app.lumi.engine.SourceImage
 import app.lumi.engine.SourceManager
+import app.lumi.updates.UpdateChecker
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -57,6 +59,11 @@ class AppParts(app: Application) {
     val sources = SourceManager(app, settings, scope)
     val library = LibraryRepository(database, sources::get)
     val pages = PageStore(app, database, sources::get)
+    val checker = UpdateChecker(database, library, sources)
+
+    init {
+        Banners(database, network.client).start(scope)
+    }
 }
 
 val Context.lumi: AppParts get() = (applicationContext as LumiApp).parts
