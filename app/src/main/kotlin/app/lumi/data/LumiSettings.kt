@@ -7,6 +7,7 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
+import app.lumi.engine.Choices
 import app.lumi.ui.theme.ThemeChoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -48,6 +49,8 @@ data class LumiSettings(
     val sourcesOff: Set<Long> = emptySet(),
     /** Links the user added that list sources to pick from. */
     val sourceLists: List<String> = emptyList(),
+    /** What the user chose in a source's own settings. The plugin reads its own copy, and this one is for backups. */
+    val sourceSettings: Choices = emptyMap(),
     /** Suggests series once everything is read. */
     val suggest: Boolean = true,
     /** What the user doesn't want suggested again, by AniList's ids. */

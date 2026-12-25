@@ -206,10 +206,10 @@ fun Row2(
 }
 
 @Composable
-fun SwitchRow(title: String, small: String?, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun SwitchRow(title: String, small: String?, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Row(
         modifier.fillMaxWidth()
-            .toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = onChange)
+            .toggleable(on, remember { MutableInteractionSource() }, null, enabled, Role.Switch, onChange)
             .heightIn(min = 64.dp).padding(horizontal = LumiShape.margin, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,

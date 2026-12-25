@@ -15,6 +15,10 @@ class Answers(private val clock: () -> Long = System::currentTimeMillis) {
         saved[key(source, text)] = Answer(found, clock())
     }
 
+    fun forget(source: Long) {
+        saved.keys.removeAll { it.first == source }
+    }
+
     private fun key(source: Long, text: String) = source to text.trim().lowercase()
 
     private companion object {

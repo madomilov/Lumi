@@ -1,6 +1,7 @@
 package app.lumi.sources
 
 import eu.kanade.tachiyomi.network.HttpException
+import eu.kanade.tachiyomi.source.ConfigurableSource
 import app.lumi.ui.theme.anek
 import app.lumi.ui.components.OpenFileIn
 import app.lumi.ui.components.tap
@@ -176,10 +177,15 @@ fun Shell.confirmSource(parts: AppParts, name: String, about: String, onCancel: 
 /** Adds a source and says how it went. */
 suspend fun Shell.addSource(name: String, add: suspend () -> Plugin) {
     say("Adding $name.")
+    // Some can't do anything before they're set up, for example without the address of a server.
+    var own: Long? = null
     say(
         try {
             when (val added = add()) {
-                is Plugin.Ready -> "Added ${added.name}."
+                is Plugin.Ready -> {
+                    own = added.sources.singleOrNull { it is ConfigurableSource }?.id
+                    "Added ${added.name}."
+                }
                 is Plugin.Broken -> "${added.name} was added, but it doesn't work. ${added.problem.message}"
             }
         } catch (e: CancellationException) {
@@ -191,7 +197,8 @@ suspend fun Shell.addSource(name: String, add: suspend () -> Plugin) {
         } catch (e: Exception) {
             if (e is HttpException && e.code == 404) "Couldn't add $name. Its file isn't there any more." else "Couldn't add $name. ${friendlyMessage(e)}"
         },
-    )
+        if (own != null) "Settings" else null,
+    ) { own?.let { open(Screen.SourceSettings(it)) } }
 }
 
 @Composable

@@ -1,7 +1,10 @@
 package lumi.test16
 
+import androidx.preference.PreferenceScreen
+import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -29,12 +32,20 @@ class SecondMoonFactory : SourceFactory {
 }
 
 /** Written the way sources for plugin version 1.6 are: one method per thing, all of them suspending. */
-class SecondMoon(override val lang: String) : HttpSource() {
+class SecondMoon(override val lang: String) : HttpSource(), ConfigurableSource {
     override val name = "Second Moon"
     override val baseUrl = "https://${TestSite.HOST}"
     override val supportsLatest = true
     override val client: OkHttpClient = network.client.newBuilder().addInterceptor(TestSite("moon", series, waitMs = 120)).build()
     private val json: Json by injectLazy()
+
+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        SwitchPreferenceCompat(screen.context).apply {
+            key = "extras"
+            title = "Hide extra chapters"
+            setDefaultValue(true)
+        }.let(screen::addPreference)
+    }
 
     override suspend fun getPopularManga(page: Int) = list("page=$page")
     override suspend fun getLatestUpdates(page: Int) = list("sort=new&page=$page")

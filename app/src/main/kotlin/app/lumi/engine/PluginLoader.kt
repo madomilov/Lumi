@@ -63,6 +63,9 @@ class PluginLoader(private val context: Context) {
         }
     }
 
+    /** Starts a plugin that's here afresh, so it reads its settings again. */
+    suspend fun again(packageName: String): Plugin? = withContext(Dispatchers.IO) { file(packageName)?.let(::load) }
+
     fun file(packageName: String): File? = fileOf(packageName).takeIf { it.exists() }
 
     /** Returns the removed plugin, so that it can be added again. */

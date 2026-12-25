@@ -96,7 +96,9 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
         viewModelScope.launch {
             sources.collect { entries ->
                 val now = entries.orEmpty().filter(SourceEntry::on).map { it.source }
-                if (now.map { it.id } != on.map { it.id }) {
+                // One that was started afresh, with other settings or as an update, may answer differently now.
+                on.filter { old -> now.none { it === old } }.forEach { answers.forget(it.id) }
+                if (now.size != on.size || now.indices.any { now[it] !== on[it] }) {
                     on = now
                     if (only !in now.map { it.id }) only = null
                     asked = null

@@ -2,6 +2,8 @@ package app.lumi.sources
 
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.lumi.ui.components.SectionTitle
 import app.lumi.ui.components.Notice
@@ -106,7 +108,7 @@ fun SourcesScreen() {
             Row(Modifier.fillMaxWidth().padding(end = LumiShape.margin), verticalAlignment = Alignment.CenterVertically) {
                 val n = used[entry.source.id] ?: 0
                 val small = languageName(entry.source.lang) + "\n" + if (n == 0) "Nothing in your library" else count(n, "series", "series") + " in your library"
-                Row2(entry.source.name, small, Modifier.weight(1f), onClick = { shell.sourceSheet(parts, entry.plugin, updates[entry.plugin.packageName]) })
+                Row2(entry.source.name, small, Modifier.weight(1f), onClick = { shell.sourceSheet(parts, entry.plugin, updates[entry.plugin.packageName], entry.source) })
                 Box(
                     Modifier.size(56.dp, 48.dp)
                         .toggleable(entry.on, role = Role.Switch, interactionSource = null, indication = null) { on ->
@@ -139,7 +141,7 @@ fun SourcesScreen() {
 }
 
 /** What a source is, and removing it. */
-private fun Shell.sourceSheet(parts: AppParts, plugin: Plugin, update: PluginUpdate?) = showSheet {
+private fun Shell.sourceSheet(parts: AppParts, plugin: Plugin, update: PluginUpdate?, source: Source? = null) = showSheet {
     val used = plugin.usedBy(parts)
     Txt(plugin.name, Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
     val about = when (plugin) {
@@ -152,6 +154,10 @@ private fun Shell.sourceSheet(parts: AppParts, plugin: Plugin, update: PluginUpd
     }
     Txt(about, Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 8.dp), color = Lumi.colors.ink2)
     if (update != null) Row2("Update", "From ${update.list.name}", icon = Icons.Refresh, onClick = { hideSheet(); parts.scope.launch { addSource(plugin.name) { parts.lists.add(update.plugin, update.list) } } })
+    if (source is ConfigurableSource) {
+        val several = plugin is Plugin.Ready && plugin.sources.size > 1
+        Row2("Settings", if (several) "For ${source.name} in ${languageName(source.lang)}" else "What it loads, and how", icon = Icons.Tune, onClick = { open(Screen.SourceSettings(source.id)) })
+    }
     val site = (plugin as? Plugin.Ready)?.sources?.firstOrNull { it is HttpSource }
     if (site != null) Row2("Open its site", SourceListReader.hostOf((site as HttpSource).baseUrl), icon = Icons.Source, onClick = { open(Screen.Site(site.id)) })
     Row2(

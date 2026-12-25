@@ -17,6 +17,7 @@ import app.lumi.data.PastSearch
 import app.lumi.data.Series
 import app.lumi.downloads.Downloads
 import app.lumi.engine.SourceManager
+import app.lumi.engine.SourceSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -133,6 +134,8 @@ class Backups(
             }
             val new = data ?: throw BadBackup()
 
+            // Before the sources, because many read their settings only once, when they start.
+            SourceSettings.restore(context, settings.data.first().sourceSettings, new.settings.sourceSettings)
             sources.replaceAll(plugins)
             // Chapters get the numbers from the backup, so anything stored under the old ones has to go.
             downloads.forgetAll()

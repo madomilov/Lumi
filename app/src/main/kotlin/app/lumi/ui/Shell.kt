@@ -95,6 +95,7 @@ import app.lumi.library.LibraryScreen
 import app.lumi.reader.ReaderScreen
 import app.lumi.search.SearchScreen
 import app.lumi.series.SeriesScreen
+import app.lumi.sources.SourceSettingsScreen
 import app.lumi.sources.SourcesScreen
 import app.lumi.ui.components.Icon
 import app.lumi.ui.components.Icons
@@ -121,6 +122,8 @@ sealed interface Screen {
     @Serializable data class Pick(val link: String) : Screen
     /** The website of a source. */
     @Serializable data class Site(val sourceId: Long) : Screen
+    /** The settings that a source brings itself. */
+    @Serializable data class SourceSettings(val sourceId: Long) : Screen
     @Serializable data class Reader(val chapterId: Long) : Screen
 }
 
@@ -290,6 +293,7 @@ fun LumiRoot(goTo: MutableStateFlow<Screen?> = MutableStateFlow(null), nav: NavH
                         composable<Screen.Downloads> { Place { Page { DownloadsScreen() } } }
                         composable<Screen.Settings> { Place { Page { SettingsScreen() } } }
                         composable<Screen.Pick> { Place { Page { PickScreen(it.toRoute<Screen.Pick>().link) } } }
+                        composable<Screen.SourceSettings> { Place { Page { SourceSettingsScreen(it.toRoute<Screen.SourceSettings>().sourceId) } } }
                         composable<Screen.Site> { Place { SiteScreen(it.toRoute<Screen.Site>().sourceId) } }
                         composable<Screen.Series> { Place { SeriesScreen(it.toRoute<Screen.Series>().id) } }
                         composable<Screen.Reader> { Place { ReaderScreen(it.toRoute<Screen.Reader>().chapterId) } }

@@ -93,3 +93,11 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **"Not for me"** is for good, but you can undo it right away. It's part of your backup.
 - **The library stays at the top** when the panels change places. Before, it could jump down along with the series you had just finished.
 - **Long titles** now stay inside narrow panels.
+
+## A source's own settings
+
+- **Where:** tap a source, then Settings. After you add a source that has some, the message at the bottom leads there too. Sources without settings don't show it.
+- **They work as soon as you leave the page.** Many sources read their settings only when they start, so Lumi starts the source afresh. No need to close the app, even if a source says so.
+- **Settings a source can't start with** are undone, and Lumi says so. Otherwise the source would be gone, and its settings page with it.
+- **Backups** include what you set, but no passwords, tokens or cookies, because a backup is a plain file that may sync somewhere. After a restore you type those again.
+- **The text and the checks** come from the source, so some of it may read differently from the rest of Lumi.

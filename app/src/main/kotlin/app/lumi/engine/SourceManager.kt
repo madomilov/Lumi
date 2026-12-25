@@ -59,13 +59,21 @@ class SourceManager(
     /** What the source is called, even when it's off. With its language if there are two of the same name. */
     fun name(id: Long): String? = entries.value?.let { all -> all.find { it.source.id == id }?.label(all) }
 
-    suspend fun inspect(input: InputStream): PluginLoader.Candidate = loader.inspect(input)
+    /** Waits for the start, because that clears away files like the one this makes. */
+    suspend fun inspect(input: InputStream): PluginLoader.Candidate {
+        plugins.filterNotNull().first()
+        return loader.inspect(input)
+    }
 
     suspend fun add(candidate: PluginLoader.Candidate): Plugin = changes.withLock {
-        val added = loader.add(candidate)
-        _plugins.value = (_plugins.value.orEmpty().filter { it.packageName != added.packageName } + added)
-            .sortedBy { it.name.lowercase() }
-        added
+        loader.add(candidate).also(::put)
+    }
+
+    /** Starts a plugin afresh. Many read their settings only once, when they start. */
+    suspend fun restart(packageName: String): Plugin? = changes.withLock { loader.again(packageName)?.also(::put) }
+
+    private fun put(plugin: Plugin) {
+        _plugins.value = (_plugins.value.orEmpty().filter { it.packageName != plugin.packageName } + plugin).sortedBy { it.name.lowercase() }
     }
 
     /** Call the result to put it back. */
