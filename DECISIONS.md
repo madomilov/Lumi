@@ -62,3 +62,10 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - After you install Lumi again, Android hides the old backups from it. "Pick a backup file" opens the right folder.
 - Restoring replaces everything, and can be undone until you restore again or close the message.
 - If the nightly backup fails, only the Settings page says so.
+
+## Step 6: finish
+
+- Every screen was compared with the design's screenshots, by day and by night, on a Galaxy S24.
+- When all sources fail for the same reason, Search shows the reason once, with "Try again".
+- A search result says when you already have that series from another source.
+- With 1,000 chapters or more, the reader's bottom bar shows only the place, because "1104 of 2103" doesn't fit.

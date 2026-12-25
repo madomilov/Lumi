@@ -53,6 +53,8 @@ fun List<Found>.together(): List<Match> = groupBy { f -> Banners.plain(f.title).
     // One source can have two different works with the same title.
     .flatMap { same -> if (same.distinctBy { it.source.id }.size == same.size) listOf(Match(same)) else same.map { Match(listOf(it)) } }
 
+fun String.sameTitle(other: String) = Banners.plain(this).let { it.isNotEmpty() && it == Banners.plain(other) }
+
 class SearchModel(private val parts: AppParts) : ViewModel() {
     val sources = parts.sources.entries
     val recent = parts.database.searches().recent().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

@@ -191,19 +191,22 @@ private fun Blank() {
     val addSource = rememberAddSource()
     val restore = rememberRestore()
     val count = sources?.count { it.on } ?: return
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Header()
-        if (count > 0) {
-            EmptyPage(blankPage, "Nothing on the page yet", "${if (count == 1) "1 source" else "$count sources"} ready. Search ${if (count == 1) "it" else "them"} and the series you add will fill these panels.") {
-                SlantButton("Find a series", { shell.openTab(Screen.Search) }, icon = Icons.Search)
-                LinkButton("Restore from a backup", restore, Modifier.padding(top = 8.dp))
-            }
-        } else {
-            EmptyPage(blankPage, "Your library starts blank", "Lumi comes without any sources. Add one, and Lumi can search it and load chapters from it.") {
-                SlantButton("Add a source", addSource, icon = Icons.Plus)
+    val title = if (count > 0) "Nothing on the page yet" else "Your library starts blank"
+    val text = if (count > 0) {
+        "${if (count == 1) "1 source" else "$count sources"} ready. Search ${if (count == 1) "it" else "them"} and the series you add will fill these panels."
+    } else {
+        "Lumi comes without any sources. Add one, and Lumi can search it and load chapters from it."
+    }
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // The sketch leaves room at the top for the header, like the page it stands for.
+        Column(Modifier.statusBarsPadding()) {
+            EmptyPage(blankPage, title, text, wide = true) {
+                if (count > 0) SlantButton("Find a series", { shell.openTab(Screen.Search) }, icon = Icons.Search)
+                else SlantButton("Add a source", addSource, icon = Icons.Plus)
                 LinkButton("Restore from a backup", restore, Modifier.padding(top = 8.dp))
             }
         }
+        Header()
     }
 }
 

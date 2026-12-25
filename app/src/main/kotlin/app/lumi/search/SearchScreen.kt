@@ -153,7 +153,13 @@ fun SearchScreen() {
         }
         // Several failures would push the results off the screen, so they share one line until it's tapped.
         val folded = failed.size > 1 && !model.showFailed
-        if (folded) {
+        // When it's the same for all of them, it's rarely the sources' fault.
+        val shared = failed.map { it.problem }.distinct().singleOrNull().takeIf { folded && failed.size == shown.size && failed.none { it.asksPerson } }
+        if (shared != null) {
+            item(key = "failed") {
+                Notice(shared, Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp), "Try again") { failed.forEach { model.retry(it.source) } }
+            }
+        } else if (folded) {
             item(key = "failed") {
                 Notice("${failed.size} sources didn't work.", Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp), "Show") { model.showFailed = true }
             }
@@ -165,7 +171,9 @@ fun SearchScreen() {
         }
         if (searching) {
             items(matches, key = { it.first.key }) { m ->
-                ResultRow(m.first, m.copies.map { it.source.name }.distinct().joinToString(" and "), { open(m.first) }) {
+                val where = m.copies.joinToString(" and ") { parts.sources.name(it.source.id) ?: it.source.name }
+                val have = own.find { it.series.title.sameTitle(m.first.title) }?.let { ". You already have it from ${parts.sources.name(it.series.sourceId) ?: "another source"}" }
+                ResultRow(m.first, where + have.orEmpty(), { open(m.first) }) {
                     model.remember()
                     model.open(m.first) { shell.askWhereYouAre(parts, it) }
                 }
@@ -293,7 +301,7 @@ private fun ResultRow(found: Found, where: String, onClick: () -> Unit, onAdd: (
             Txt(found.title, Modifier.padding(top = 2.dp, bottom = 3.dp), anek(18f, 700, lineHeight = 1.2f), maxLines = 4)
             val by = found.series.author?.trim()
             if (!by.isNullOrEmpty()) Txt("By $by", style = LumiType.small, color = Lumi.colors.ink2, maxLines = 1)
-            Txt(where, Modifier.padding(bottom = 9.dp), LumiType.small, Lumi.colors.ink2, maxLines = 2)
+            Txt(where, Modifier.padding(bottom = 9.dp), LumiType.small, Lumi.colors.ink2, maxLines = 3)
             SlantButton("Add", onAdd, icon = Icons.Plus, compact = true)
         }
     }

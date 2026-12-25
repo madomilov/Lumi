@@ -247,13 +247,20 @@ class PageStore(
 class NotAnImage : IOException("The site sent something that isn't a page.")
 
 /** The site refuses apps until a person has opened it and passed its check. */
-val Throwable.wantsPerson: Boolean get() = this is eu.kanade.tachiyomi.network.HttpException && (code == 403 || code == 503)
+val Throwable.wantsPerson: Boolean get() = (real as? eu.kanade.tachiyomi.network.HttpException)?.code.let { it == 403 || it == 503 }
 
 /** Nothing is wrong with the chapter itself: the internet or the site is down, so it's worth trying again later. */
-val Throwable.passes: Boolean get() = this is IOException && this !is eu.kanade.tachiyomi.network.HttpException && this !is NotAnImage
+val Throwable.passes: Boolean get() = real.let { it is IOException && it !is NotAnImage }
+
+/** Mihon's own code puts connection errors inside a plain IOException, and RxJava inside a RuntimeException. This is the one inside. */
+val Throwable.real: Throwable
+    get() {
+        val inner = cause
+        return if ((inner is IOException || inner is eu.kanade.tachiyomi.network.HttpException) && (this::class == IOException::class || this::class == RuntimeException::class)) inner.real else this
+    }
 
 /** Turns an error into words that say what happened. */
-fun friendlyMessage(e: Throwable): String = when (e) {
+fun friendlyMessage(problem: Throwable): String = when (val e = problem.real) {
     is SourceMissing -> e.message!!
     is java.net.UnknownHostException, is java.net.ConnectException -> "Couldn't connect. Check your internet."
     is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "The source took too long to answer."

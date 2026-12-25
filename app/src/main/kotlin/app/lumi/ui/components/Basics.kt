@@ -281,10 +281,12 @@ fun Notice(text: String, modifier: Modifier = Modifier, action: String? = null, 
 
 /** A page with nothing on it yet: a pencil sketch, one line about why, and the button for the next step. */
 @Composable
-fun EmptyPage(sketch: Pencil, title: String, text: String, modifier: Modifier = Modifier, actions: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().padding(start = LumiShape.margin, end = LumiShape.margin, bottom = 30.dp)) {
-        PencilSketch(sketch, Modifier.fillMaxWidth().aspectRatio(sketch.width / sketch.height))
-        Txt(title, Modifier.padding(top = 20.dp, bottom = 8.dp).semantics { heading() }, LumiType.emptyTitle)
+fun EmptyPage(sketch: Pencil, title: String, text: String, modifier: Modifier = Modifier, wide: Boolean = false, actions: @Composable () -> Unit) {
+    val picture = Modifier.fillMaxWidth().aspectRatio(sketch.width / sketch.height)
+    if (wide) PencilSketch(sketch, modifier.then(picture))
+    Column((if (wide) Modifier else modifier).fillMaxWidth().padding(start = LumiShape.margin, end = LumiShape.margin, bottom = 30.dp)) {
+        if (!wide) PencilSketch(sketch, picture)
+        Txt(title, Modifier.padding(top = if (wide) 8.dp else 20.dp, bottom = 8.dp).semantics { heading() }, LumiType.emptyTitle)
         Txt(text, Modifier.padding(bottom = 18.dp).widthIn(max = 330.dp), color = Lumi.colors.ink2)
         actions()
     }

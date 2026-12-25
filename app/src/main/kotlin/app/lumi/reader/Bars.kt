@@ -100,10 +100,11 @@ fun BottomBar(model: ReaderModel, section: Section?, onList: () -> Unit) {
                 Icon(Icons.Back)
                 before?.numberText?.let { Txt(it, style = number, maxLines = 1) }
             }
-            BarButton("Chapters", Modifier.weight(1f), section != null, onClick = onList) {
+            // "168 of 171" needs more room than "48 of 61".
+            BarButton("Chapters", Modifier.weight(if (model.chapters.size < 100) 1f else 1.45f), section != null, onClick = onList) {
                 Icon(Icons.List)
                 val at = model.chapters.indexOfFirst { it.id == section?.chapter?.id }
-                if (at >= 0) Txt("${at + 1} of ${model.chapters.size}", style = number, maxLines = 1)
+                if (at >= 0) Txt(if (model.chapters.size < 1000) "${at + 1} of ${model.chapters.size}" else "${at + 1}", style = number, maxLines = 1)
             }
             BarButton(if (model.auto) "Stop scrolling" else "Scroll by itself", Modifier.weight(1f), section?.pages != null, on = model.auto, onClick = {
                 model.auto = !model.auto

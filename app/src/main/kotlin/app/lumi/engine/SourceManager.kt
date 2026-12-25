@@ -56,8 +56,8 @@ class SourceManager(
         return loaded.filterIsInstance<Plugin.Ready>().firstNotNullOfOrNull { p -> p.sources.find { it.id == id } }
     }
 
-    /** What the source is called, even when it's off. */
-    fun name(id: Long): String? = entries.value?.find { it.source.id == id }?.source?.name
+    /** What the source is called, even when it's off. With its language if there are two of the same name. */
+    fun name(id: Long): String? = entries.value?.let { all -> all.find { it.source.id == id }?.label(all) }
 
     suspend fun inspect(input: InputStream): PluginLoader.Candidate = loader.inspect(input)
 
