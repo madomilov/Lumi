@@ -2,6 +2,7 @@ package app.lumi
 
 import kotlinx.coroutines.launch
 import app.lumi.updates.CheckWorker
+import app.lumi.updates.LumiUpdates
 import app.lumi.updates.Alerts
 import app.lumi.downloads.Downloads
 import app.lumi.backup.Backups
@@ -78,6 +79,7 @@ class AppParts(val app: Application) {
     /** Sources whose website the user just visited, so that whatever failed can try again. */
     val visited = MutableSharedFlow<Long>(extraBufferCapacity = 4)
     val turns = Turns()
+    val updates = LumiUpdates(app, network.client)
     val pages = PageStore(app, database, sources::get, turns)
     val library = LibraryRepository(database, sources::get, pages::moveDownload, turns)
     val checker = UpdateChecker(database, library, sources, settings)

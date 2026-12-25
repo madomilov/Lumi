@@ -29,7 +29,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 ## Step 4: sources and search
 
 - **Three list formats** work: the old one (`index.min.json`), and the new one as JSON or as zipped Protobuf. They're Mihon's, so any list made for Mihon should open. A direct link to a single source file works too.
-- **The usual list** is the Keiyoushi one, which you picked. Its link is in grey in the field, and an empty field opens it. Lumi still comes with no sources: nothing is added until you tap Add.
+- **No source or link is built in.** You paste a link once. Lumi keeps it after you add something from it, and it's in your backup.
 - **Only https links** can add sources, because a source runs inside Lumi. Once added, a source may still read a site that only has http, because some sites do.
 - **What a list promises has to match what arrives:** the file's name and signature are checked before anything in it runs.
 - **Lumi remembers a list** after you add something from it, and looks there for updates when you open Sources, once an hour at most. Updates wait for your tap.
@@ -101,3 +101,11 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **Settings a source can't start with** are undone, and Lumi says so. Otherwise the source would be gone, and its settings page with it.
 - **Backups** include what you set, but no passwords, tokens or cookies, because a backup is a plain file that may sync somewhere. After a restore you type those again.
 - **The text and the checks** come from the source, so some of it may read differently from the rest of Lumi.
+
+## New versions of Lumi
+
+- **They come from this repo's releases on GitHub.** Lumi asks GitHub once a day at most, when you open it, and sends nothing about you. You can also look yourself, at the bottom of Settings.
+- **You hear about a new version once.** After that it waits at the top of Settings, so it never gets in the way of reading.
+- **Android asks before it installs.** The first time, you also have to allow Lumi to install apps. Your library, progress and downloads stay.
+- **A file that isn't a newer Lumi is thrown away,** and Android refuses one that isn't signed with Lumi's key.
+- **The app starts at 0.2.0 here.** `tools/release.sh` builds the file for a release and signs it with Lumi's own key, which is kept outside the repo.

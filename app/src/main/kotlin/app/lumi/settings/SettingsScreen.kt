@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lumi.AppParts
+import app.lumi.BuildConfig
 import app.lumi.backup.BackupInfo
 import app.lumi.backup.Backups
 import app.lumi.backup.SavedBackup
@@ -66,6 +67,7 @@ fun SettingsScreen() {
     val shell = LocalShell.current
     val now by parts.settings.data.collectAsStateWithLifecycle(null)
     val library by remember { parts.library.library() }.collectAsStateWithLifecycle(emptyList())
+    val new by parts.updates.new.collectAsStateWithLifecycle()
     val s = now ?: return
     fun change(block: (LumiSettings) -> LumiSettings) = parts.scope.launch { parts.settings.updateData { block(it) } }
     // Asked again when the user comes back from Android's own settings.
@@ -84,6 +86,7 @@ fun SettingsScreen() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         PageTop("Settings", onBack = shell::back)
+        new?.let { v -> Notice("Lumi ${v.name} is out.", Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 14.dp), "See it") { shell.showNewVersion(v) } }
         SectionTitle("Appearance", Modifier.padding(top = 0.dp))
         Box(Modifier.padding(horizontal = LumiShape.margin)) {
             Segments(listOf(ThemeChoice.Day to "Day", ThemeChoice.Night to "Night", ThemeChoice.MatchPhone to "Match phone"), s.theme, { t -> change { it.copy(theme = t) } })
@@ -144,6 +147,9 @@ fun SettingsScreen() {
 
         SectionTitle("Reading")
         Row2("Reader settings", "Background, brightness, auto-scroll", onClick = { shell.showSheet { ReaderSettingsSheet() } }) { Icon(Icons.Next) }
+
+        SectionTitle("About")
+        Row2("Lumi ${BuildConfig.VERSION_NAME}", if (new == null) "Look for a new version" else "Version ${new?.name} is out", onClick = { shell.lookForNewVersion(parts) }) { Icon(Icons.Refresh) }
         Box(Modifier.navigationBarsPadding().height(28.dp))
     }
 }

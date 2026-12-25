@@ -51,6 +51,8 @@ data class LumiSettings(
     val sourceLists: List<String> = emptyList(),
     /** What the user chose in a source's own settings. The plugin reads its own copy, and this one is for backups. */
     val sourceSettings: Choices = emptyMap(),
+    /** The newest version of Lumi that the user was told about. */
+    val newVersionSeen: String? = null,
     /** Suggests series once everything is read. */
     val suggest: Boolean = true,
     /** What the user doesn't want suggested again, by AniList's ids. */

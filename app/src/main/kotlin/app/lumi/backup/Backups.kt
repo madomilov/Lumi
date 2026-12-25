@@ -155,7 +155,7 @@ class Backups(
     /** These settings, with everything that's about the phone and not about the user taken from [other]. */
     private fun LumiSettings.withPhoneOf(other: LumiSettings) = copy(
         backupFolder = other.backupFolder, lastBackupAt = other.lastBackupAt, backupProblem = other.backupProblem,
-        lastCheckAt = other.lastCheckAt, askedAboutAlerts = other.askedAboutAlerts,
+        lastCheckAt = other.lastCheckAt, askedAboutAlerts = other.askedAboutAlerts, newVersionSeen = other.newVersionSeen,
     )
 
     // ---- the folder

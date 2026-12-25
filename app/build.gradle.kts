@@ -7,6 +7,9 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// The one number to raise for a new version. For Android, 1.2.3 is 10203.
+val lumiVersion = providers.gradleProperty("lumiVersion").getOrElse("0.2.0")
+
 android {
     namespace = "app.lumi"
     compileSdk { version = release(37) }
@@ -15,8 +18,11 @@ android {
         applicationId = "app.lumi"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = lumiVersion.split(".").fold(0) { all, part -> all * 100 + part.toInt() }
+        versionName = lumiVersion
+        // Where new versions come from. Tests can use another address.
+        val updates = providers.gradleProperty("lumiUpdates").getOrElse("https://api.github.com/repos/madomilov/Lumi/releases/latest")
+        buildConfigField("String", "UPDATES", "\"$updates\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -95,6 +95,7 @@ import app.lumi.library.LibraryScreen
 import app.lumi.reader.ReaderScreen
 import app.lumi.search.SearchScreen
 import app.lumi.series.SeriesScreen
+import app.lumi.settings.TellAboutNewVersion
 import app.lumi.sources.SourceSettingsScreen
 import app.lumi.sources.SourcesScreen
 import app.lumi.ui.components.Icon
@@ -261,6 +262,7 @@ fun LumiRoot(goTo: MutableStateFlow<Screen?> = MutableStateFlow(null), nav: NavH
         if (nav.currentDestination?.hasRoute(Screen.Reader::class) == true) shell.swap(to) else shell.open(to)
     }
     AskAboutAlerts()
+    TellAboutNewVersion(shell)
     val entry by nav.currentBackStackEntryAsState()
     val tab = tabs.find { t -> entry?.destination?.hasRoute(t.screen::class) == true }
 

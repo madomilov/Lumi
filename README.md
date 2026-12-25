@@ -16,6 +16,8 @@ tools/gradle.sh :app:testDebugUnitTest      # tests on the PC, and screenshots i
 tools/gradle.sh :app:connectedDebugAndroidTest   # tests on a phone. Removes Lumi from it afterwards!
 ```
 
+`tools/release.sh` builds the version that goes to phones. It needs Lumi's signing key, which isn't in this repo. Lumi finds new versions in the releases here, so each one is tagged like `v0.2.0` and has the app file attached.
+
 To test on a phone without losing its library, install both APKs and run the tests by hand:
 
 ```
