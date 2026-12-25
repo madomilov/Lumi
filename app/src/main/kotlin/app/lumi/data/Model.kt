@@ -48,8 +48,10 @@ data class Series(
     val bannerCheckedAt: Long = 0,
     /** Text instead of pages. */
     @ColumnInfo(defaultValue = "0") val novel: Boolean = false,
-    /** The colour of its spine on the shelf, taken from the cover once that was seen. */
+    /** The colour of its spine on the shelf, taken from its own cover once that was seen. */
     val spine: Int? = null,
+    /** What the user changed about how it looks. It's apart from [coverUrl], because the source sends that again and again. */
+    val look: OwnLook? = null,
 )
 
 @Serializable

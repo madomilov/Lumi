@@ -1,0 +1,4 @@
+# Android prepares what's listed here ahead of time, so that Lumi is quick from the start and not only after a while.
+# The libraries bring their own lists.
+HSPLapp/lumi/**->**(**)**
+Lapp/lumi/**;

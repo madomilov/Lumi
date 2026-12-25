@@ -1,5 +1,25 @@
 package app.lumi.novels
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import app.lumi.data.OwnLook
+import app.lumi.library.Half
+import app.lumi.library.up
+import app.lumi.ui.components.clockRoom
+import app.lumi.ui.theme.LumiMotion
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import app.lumi.ui.components.clockInsets
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -12,7 +32,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +39,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -59,7 +77,6 @@ import app.lumi.lumi
 import app.lumi.sources.rememberAddSource
 import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
-import app.lumi.ui.StatusStrip
 import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.Drawn
 import app.lumi.ui.components.EmptyPage
@@ -92,19 +109,25 @@ private val roughShelf = Pencil(
     ),
 )
 
-/** The Library's other half. [header] is the same one as over the comics. */
-@OptIn(ExperimentalFoundationApi::class)
+/** The Library's other half. */
+@OptIn(ExperimentalFoundationApi::class, FlowPreview::class)
 @Composable
-fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, header: @Composable () -> Unit) {
-    if (cards.isEmpty()) return EmptyShelf(header)
+fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, half: Half) {
+    if (cards.isEmpty()) return EmptyShelf(half)
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
     val act = remember(shell) { SeriesActions(parts, shell) }
     val addBook = rememberAddBook()
     val next by model.novelInFront.next.collectAsStateWithLifecycle()
     val hours by remember { parts.settings.data.map { it.checkEveryHours } }.collectAsStateWithLifecycle(6)
-    val books = remember(cards) { cards.onShelf() }
-    val sorted = remember(cards) { cards.sortedWith(compareBy(Collator.getInstance()) { it.series.title.replace(Regex("^(The|An?) "), "") }) }
+    // While a book's looks change, the shelf shows it like that already. It's kept until the library says the same.
+    var dress by remember { mutableStateOf<Dressing?>(null) }
+    var worn by remember { mutableStateOf<Pair<Long, OwnLook?>?>(null) }
+    LaunchedEffect(cards, worn) { worn?.let { (id, look) -> if (cards.none { it.series.id == id && it.series.look != look }) worn = null } }
+    val now = dress?.let { it.id to it.look } ?: worn
+    val shown = if (now == null) cards else remember(cards, now) { cards.map { if (it.series.id == now.first) it.copy(series = it.series.copy(look = now.second)) else it } }
+    val books = remember(shown) { shown.onShelf() }
+    val sorted = remember(shown) { shown.sortedWith(compareBy(Collator.getInstance()) { it.series.title.replace(Regex("^(The|An?) "), "") }) }
 
     var chosen by rememberSaveable { mutableLongStateOf(0L) }
     val order = books.map { it.series.id }
@@ -121,15 +144,60 @@ fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, header: @Composable 
         model.novelInFront.show(order[front])
     }
 
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val shut by animateFloatAsState(if (dress?.spine == true) 1f else 0f, tween(if (Lumi.calm) 0 else LumiMotion.COVER, easing = LumiMotion.ease), label = "shut")
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth.value
-        val status = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp().value }
+        val density = LocalDensity.current.density
+        val status = with(LocalDensity.current) { clockInsets.getTop(this).toDp().value }
         val height = (maxHeight.value - status - 74 - BUBBLE_ROOM - 12 - 260).coerceIn(270f, 384f)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 10.dp)) {
-            item(key = "header") { header() }
+        // The wall goes from the very top of the screen down to the plank.
+        val scene = status + 74 + BUBBLE_ROOM + height
+        val below = maxHeight - scene.dp
+        SideEffect {
+            half.up = { list.up() }
+            half.art = { list.up() < scene * density - status * density / 2 }
+        }
+
+        val index = shell.dress?.let { id -> order.indexOf(id) } ?: -1
+        LaunchedEffect(shell.dress, index) {
+            if (index < 0) return@LaunchedEffect
+            val card = books[index]
+            val one = Dressing(card.series.id, card.series.look ?: OwnLook())
+            dress = one
+            // As high as everything below the plank, with the tabs. The sheet's own edges come on top of that.
+            shell.showSheet(clear = true, low = true, through = true) { DressSheet(one, card.series, below + 16.dp, shell::hideSheet) }
+            shell.dress = null
+            scope.launch { list.animateScrollToItem(0) }
+            scope.launch { if (abs(at.value - index) > 0f) at.animateTo(index.toFloat(), tween(LumiMotion.COVER, easing = LumiMotion.ease)) }
+        }
+        dress?.let { one ->
+            LaunchedEffect(one) { snapshotFlow { one.look }.drop(1).debounce(300).collect { parts.library.setLook(one.id, it) } }
+            // However it ends, the last change is kept.
+            DisposableEffect(one) { onDispose { parts.scope.launch { parts.library.setLook(one.id, one.look) } } }
+            if (!shell.sheetOpen) SideEffect { worn = one.id to one.look.takeUnless { it.untouched }; dress = null }
+        }
+
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 10.dp), userScrollEnabled = dress == null) {
             item(key = "shelf") {
                 Column {
-                    Shelf(books, height, width, at, { shell.open(Screen.Series(it.series.id)) }, { act.novelMenu(it.series, held = true) }, addBook)
+                    Box(Modifier.fillMaxWidth().height(scene.dp)) {
+                        Wall(books, { at.value }, Modifier.matchParentSize())
+                        Shelf(
+                            books, height, width, at, { shell.open(Screen.Series(it.series.id)) }, { act.novelMenu(it.series, held = true) }, addBook,
+                            Modifier.align(Alignment.BottomCenter), dress, { shut },
+                        )
+                        // While a book is being changed, a finger on the shelf moves its picture.
+                        dress?.let { one ->
+                            val size = remember(books, height) { books.firstOrNull { it.series.id == one.id }?.let { BookSize(it, height) } }
+                            if (size != null) Box(Modifier.matchParentSize().pointerInput(one, size.height, size.spine) {
+                                val cover = Size(size.cover.dp.toPx(), size.height.dp.toPx())
+                                val back = Size(size.spine.dp.toPx(), size.height.dp.toPx())
+                                detectTransformGestures { _, by, pinch, _ -> one.drag(by, pinch, cover, back) }
+                            }.clearAndSetSemantics {})
+                        }
+                    }
                     Plank()
                     val card = books[front]
                     Box(Modifier.graphicsLayer {
@@ -173,7 +241,6 @@ fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, header: @Composable 
                 }
             }
         }
-        StatusStrip { false }
     }
 }
 
@@ -240,15 +307,17 @@ private fun SmallBook(card: SeriesCard, modifier: Modifier, onOpen: () -> Unit, 
 }
 
 @Composable
-private fun EmptyShelf(header: @Composable () -> Unit) {
+private fun EmptyShelf(half: Half) {
     val shell = LocalShell.current
     val sources by LocalContext.current.lumi.sources.entries.collectAsStateWithLifecycle()
     val addSource = rememberAddSource()
     val addBook = rememberAddBook()
     val some = (sources ?: return).any { it.on && it.source.isNovels }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            header()
+        val scroll = rememberScrollState()
+        SideEffect { half.up = { scroll.value.toFloat() }; half.art = { false } }
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).clockRoom()) {
+            Spacer(Modifier.height(74.dp))
             Spacer(Modifier.height(20.dp))
             EmptyPage(
                 roughShelf, "Your shelf is empty",
@@ -261,6 +330,5 @@ private fun EmptyShelf(header: @Composable () -> Unit) {
                 SlantButton("Add a book file", addBook, Modifier.padding(top = 8.dp), icon = Icons.Folder, kind = ButtonKind.Soft)
             }
         }
-        StatusStrip { false }
     }
 }

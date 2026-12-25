@@ -1,21 +1,23 @@
 package app.lumi.series
 
+import app.lumi.data.CoverKind
+import app.lumi.novels.coverCloth
+import app.lumi.ui.components.ownCover
+import app.lumi.ui.components.clockInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import app.lumi.ui.components.buttonRoom
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
+import app.lumi.ui.components.clockRoom
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -64,7 +66,6 @@ import app.lumi.lumi
 import app.lumi.novels.GoToChapter
 import app.lumi.novels.MANY_CHAPTERS
 import app.lumi.novels.book
-import app.lumi.novels.cloth
 import app.lumi.novels.fromFiles
 import app.lumi.novels.isNovels
 import app.lumi.novels.rememberAddBook
@@ -119,7 +120,7 @@ fun SeriesScreen(seriesId: Long) {
     val list = chapters
     if (s == null || list == null) {
         // Keeps a way back while the first few milliseconds load.
-        Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) { BoxButton(Icons.Back, "Back", shell::back, Modifier.statusBarsPadding().padding(14.dp)) }
+        Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) { BoxButton(Icons.Back, "Back", shell::back, Modifier.clockRoom().padding(14.dp)) }
         return
     }
     val window = model.novelList
@@ -186,7 +187,7 @@ fun SeriesScreen(seriesId: Long) {
             }
             item { ChaptersHead(s, list, model) }
             if (s.novel && list.size > MANY_CHAPTERS) item(key = "go to") {
-                val top = WindowInsets.statusBars.getTop(LocalDensity.current)
+                val top = clockInsets.getTop(LocalDensity.current)
                 GoToChapter(list) { c ->
                     window.goTo(c.position)
                     scope.launch { scroll.scrollToItem(3, -top) }
@@ -200,7 +201,7 @@ fun SeriesScreen(seriesId: Long) {
                 }
                 ChapterRow(c, { shell.open(Screen.Reader(c.id)) }, { act.chapterMenu(c, first = c.position == 0, s.inLibrary, ownFile = s.fromFiles) }, dated = !s.fromFiles)
             }
-            item { Box(Modifier.navigationBarsPadding().height(30.dp)) }
+            item { Box(Modifier.buttonRoom().height(30.dp)) }
         }
         StatusStrip { scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset < heroEnd }
     }
@@ -257,12 +258,12 @@ private fun Hero(s: Series, ink: Boolean, onBack: () -> Unit, onMore: (() -> Uni
                 drawLine(c.line, Offset(0f, size.height), Offset(size.width, size.height - SKEW.toPx()), w)
             }.clip(HeroShape),
         ) {
-            if (s.novel && s.coverUrl == null) Box(Modifier.fillMaxSize().background(s.cloth))
+            if (s.novel && s.ownCover() == null && (s.coverUrl == null || s.look?.cover == CoverKind.Cloth)) Box(Modifier.fillMaxSize().background(s.coverCloth))
             else SeriesArt(s, Modifier.fillMaxSize(), if (ink) Drawn.Ink else Drawn.Colour)
             Shade(.7f)
         }
-        BoxButton(Icons.Back, "Back", onBack, Modifier.statusBarsPadding().padding(14.dp))
-        if (onMore != null) BoxButton(Icons.More, "More options", onMore, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(14.dp))
+        BoxButton(Icons.Back, "Back", onBack, Modifier.clockRoom().padding(14.dp))
+        if (onMore != null) BoxButton(Icons.More, "More options", onMore, Modifier.align(Alignment.TopEnd).clockRoom().padding(14.dp))
         val room = LocalConfiguration.current.screenWidthDp.dp * .8f
         CoverTitle(s.title, 56f, room, 190.dp, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 58.dp).semantics { heading() })
     }

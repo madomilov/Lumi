@@ -1,5 +1,7 @@
 package app.lumi
 
+import app.lumi.data.OwnPictures
+import app.lumi.data.ReadingNotes
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
@@ -94,6 +96,8 @@ class AppParts(val app: Application) {
     val updates = LumiUpdates(app, network.client)
     val pages = PageStore(app, database, sources::get, turns) { source, url -> network.picture(sources.get(source), url) }
     val library = LibraryRepository(database, sources::get, pages::moveDownload, turns)
+    val pictures = OwnPictures(app)
+    val notes = ReadingNotes(database.notes(), scope)
     val checker = UpdateChecker(database, library, sources, settings)
     val alerts = Alerts(app)
     val downloads = Downloads(app, database, pages, sources, settings, scope)
@@ -103,7 +107,7 @@ class AppParts(val app: Application) {
         sources = sources.entries.filterNotNull().map { all -> all.filter { it.on && !it.source.isNovels }.map { it.source } },
         online = connection(app).map { it != Connection.None },
     )
-    val backups = Backups(app, database, settings, sources, downloads)
+    val backups = Backups(app, database, settings, sources, downloads, pictures)
 
     init {
         Banners(database, aniList).start(scope)
@@ -112,6 +116,7 @@ class AppParts(val app: Application) {
         CheckWorker.start(this)
         BackupWorker.start(this)
         scope.launch { pages.trimCache() }
+        scope.launch { pictures.clean(library::ownPictures) }
         scope.launch {
             // Books that left the library, once nobody can undo that any more.
             books.clean { database.series().booksInLibrary().toSet() }

@@ -1,5 +1,6 @@
 package app.lumi.search
 
+import app.lumi.novels.BookArt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -266,10 +267,9 @@ private fun OwnRow(card: SeriesCard, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SeriesArt(
-            s, Modifier.size(70.dp, 98.dp).border(LumiShape.border, if (Lumi.colors.night) Color.Transparent else Lumi.colors.ink),
-            if (card.caughtUp) Drawn.Ink else Drawn.Colour,
-        )
+        val frame = Modifier.size(70.dp, 98.dp).border(LumiShape.border, if (Lumi.colors.night) Color.Transparent else Lumi.colors.ink)
+        val drawn = if (card.caughtUp) Drawn.Ink else Drawn.Colour
+        if (s.novel) BookArt(s, frame, drawn) else SeriesArt(s, frame, drawn)
         Column(Modifier.weight(1f)) {
             Txt(s.title, Modifier.padding(bottom = 3.dp), anek(18f, 700, lineHeight = 1.2f), maxLines = 3)
             Txt(if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read", style = LumiType.small, color = Lumi.colors.ink2)

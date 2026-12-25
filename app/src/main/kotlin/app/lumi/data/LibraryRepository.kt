@@ -239,6 +239,10 @@ class LibraryRepository(
     suspend fun setAlerts(id: Long, on: Boolean) = seriesDao.setAlerts(id, on)
     suspend fun setCrop(id: Long, x: Float?, y: Float?) = seriesDao.setCrop(id, x, y)
     suspend fun setBannerCrop(id: Long, x: Float?) = seriesDao.setBannerCrop(id, x)
+    suspend fun setLook(id: Long, look: OwnLook?) = seriesDao.setLook(id, look?.takeUnless { it.untouched })
+
+    /** The user's own pictures that are in use. */
+    suspend fun ownPictures(): Set<String> = seriesDao.withLook().flatMapTo(HashSet()) { it.look?.pictures.orEmpty() }
 
     suspend fun savePlace(chapter: Chapter, page: Int, offset: Float, progress: Float) = db.withTransaction {
         val now = System.currentTimeMillis()

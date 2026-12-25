@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import app.lumi.ui.components.buttonRoom
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -155,7 +155,7 @@ fun SettingsScreen() {
 
         SectionTitle("About")
         Row2("Lumi ${BuildConfig.VERSION_NAME}", if (new == null) "Look for a new version" else "Version ${new?.name} is out", onClick = { shell.lookForNewVersion(parts) }) { Icon(Icons.Refresh) }
-        Box(Modifier.navigationBarsPadding().height(28.dp))
+        Box(Modifier.buttonRoom().height(28.dp))
     }
 }
 

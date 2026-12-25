@@ -1,5 +1,15 @@
 package app.lumi.library
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import app.lumi.data.CoverKind
+import app.lumi.data.OwnLook
+import app.lumi.data.friendlyMessage
+import app.lumi.ui.components.Segments
+import app.lumi.ui.theme.LumiType
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,22 +47,44 @@ import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
 import kotlinx.coroutines.launch
 
-/** Lets the user drag a picture around inside its panel. */
+/** Lets the user drag a picture around inside its panel, or put their own there. */
 fun Shell.moveCover(parts: AppParts, series: Series, panel: Quad) = showSheet(scrolling = false) { MoveCover(parts, this@moveCover, series, panel) }
 
 @Composable
 private fun ColumnScope.MoveCover(parts: AppParts, shell: Shell, series: Series, panel: Quad) {
-    val wide = panel.wide && series.bannerUrl != null
     var shown by remember { mutableStateOf(series) }
     var art by remember { mutableStateOf(Size.Zero) }
+    val own = shown.look?.cover == CoverKind.Own
+    val wide = panel.wide && series.bannerUrl != null && !own
     val shape = remember(panel) { QuadShape(panel.local) }
     val line = Lumi.colors.line
     val room = LocalConfiguration.current
     // The panel at its real size, or smaller when it's nearly as high as the screen.
-    val scale = minOf(1f, room.screenHeightDp * .5f / panel.height)
+    val scale = minOf(1f, room.screenHeightDp * .44f / panel.height)
+    val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val (name, _) = parts.pictures.keep(uri)
+                shown = shown.copy(look = OwnLook(CoverKind.Own, name), cropX = null, cropY = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                shell.say(friendlyMessage(e))
+            }
+        }
+    }
 
-    SheetTitle("Move the picture")
-    Txt("Drag it to where it looks best.".takeIf { !wide } ?: "Drag it sideways.", Modifier.padding(horizontal = LumiShape.margin), color = Lumi.colors.ink2)
+    SheetTitle("Change the picture")
+    Segments(listOf(false to "Original", true to "Your picture"), own, { mine ->
+        val before = shown.look
+        when {
+            !mine -> if (own) shown = shown.copy(look = before?.copy(cover = CoverKind.Original), cropX = null, cropY = null)
+            // Tapping it again is for another one.
+            own || before?.picture == null -> pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            else -> shown = shown.copy(look = before.copy(cover = CoverKind.Own), cropX = null, cropY = null)
+        }
+    }, Modifier.padding(horizontal = LumiShape.margin).padding(top = 8.dp))
     Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
         val scaled = remember(panel, scale) { QuadShape(panel.local.map { Offset(it.x * scale, it.y * scale) }) }
         Box(
@@ -60,7 +92,7 @@ private fun ColumnScope.MoveCover(parts: AppParts, shell: Shell, series: Series,
                 .drawWithContent { drawContent(); drawPath(scaled.path(density), line, style = Stroke(LumiShape.artLine.toPx())) }
                 .clip(if (scale == 1f) shape else scaled)
                 .semantics { contentDescription = "The picture. Drag to move it." }
-                .pointerInput(art) {
+                .pointerInput(art, wide) {
                     if (art.minDimension <= 0f) return@pointerInput
                     val zoom = maxOf(size.width / art.width, size.height / art.height)
                     val spareX = art.width * zoom - size.width
@@ -75,12 +107,21 @@ private fun ColumnScope.MoveCover(parts: AppParts, shell: Shell, series: Series,
                 },
         ) { SeriesArt(shown, Modifier.fillMaxSize(), wide = panel.wide) { art = it } }
     }
+    Txt(
+        if (wide) "Drag it sideways to move it." else "Drag it to where it looks best." + if (own) " Tap \u201CYour picture\u201D again for another one." else "",
+        Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 14.dp), LumiType.small, Lumi.colors.ink2,
+    )
     Row(Modifier.padding(horizontal = LumiShape.margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        fun save(s: Series) {
+        val changed = own || shown.cropX != null || shown.cropY != null || shown.bannerX != null
+        SlantButton("Restore defaults", { shown = shown.copy(look = null, cropX = null, cropY = null, bannerX = null) }, Modifier.weight(1.3f), kind = ButtonKind.Soft, compact = true, enabled = changed)
+        SlantButton("Save", {
+            val s = shown
             shell.hideSheet()
-            parts.scope.launch { if (wide) parts.library.setBannerCrop(s.id, s.bannerX) else parts.library.setCrop(s.id, s.cropX, s.cropY) }
-        }
-        SlantButton("Automatic", { save(if (wide) shown.copy(bannerX = null) else shown.copy(cropX = null, cropY = null)) }, Modifier.weight(1f), kind = ButtonKind.Soft)
-        SlantButton("Save", { save(shown) }, Modifier.weight(1f))
+            parts.scope.launch {
+                parts.library.setLook(s.id, s.look)
+                parts.library.setCrop(s.id, s.cropX, s.cropY)
+                parts.library.setBannerCrop(s.id, s.bannerX)
+            }
+        }, Modifier.weight(1f), compact = true)
     }
 }

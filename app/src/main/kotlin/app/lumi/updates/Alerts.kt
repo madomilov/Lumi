@@ -1,5 +1,7 @@
 package app.lumi.updates
 
+import app.lumi.novels.coverPicture
+import app.lumi.lumi
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -21,7 +23,6 @@ import app.lumi.data.count
 import app.lumi.data.numberText
 import app.lumi.data.short
 import app.lumi.data.title
-import app.lumi.engine.SourceImage
 import app.lumi.ui.Screen
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -83,8 +84,8 @@ class Alerts(private val context: Context) {
 
     /** The upper part of the cover as a square, because that's where the faces are. */
     private suspend fun cover(s: Series): Bitmap? {
-        val url = s.coverUrl ?: return null
-        val request = ImageRequest.Builder(context).data(SourceImage(s.sourceId, url)).size(512).allowHardware(false).build()
+        val picture = s.coverPicture(context.lumi) ?: return null
+        val request = ImageRequest.Builder(context).data(picture).size(512).allowHardware(false).build()
         val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return null
         val side = minOf(image.width, image.height)
         return Bitmap.createBitmap(image, (image.width - side) / 2, ((image.height - side) * .22f).toInt(), side, side)

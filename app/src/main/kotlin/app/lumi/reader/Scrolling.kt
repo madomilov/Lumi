@@ -1,5 +1,6 @@
 package app.lumi.reader
 
+import kotlinx.coroutines.flow.sample
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -60,6 +61,11 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
             settings.flowIntoNext && last?.ready == true && last.startAt == null && now?.section === last && now.y + strip.screen * 2.5f > last.height
         }.distinctUntilChanged().collect { if (it) model.flow() }
     }
+    // Chapters far above the screen go, but never in the middle of a swipe, because that would stop it.
+    LaunchedEffect(strip) {
+        snapshotFlow { strip.section.takeIf { model.auto || !list.isScrollInProgress && !moving() && !strip.dragging } to model.sections.size }
+            .collect { (section, _) -> if (section != null) model.arrived(section) }
+    }
     LaunchedEffect(strip) {
         snapshotFlow {
             val now = strip.now
@@ -79,7 +85,12 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
         if (s.ready) model.save(s, s.placeAt(now.y.coerceIn(0f, s.height)), strip.progress(now))
     }
     LaunchedEffect(strip) { snapshotFlow { strip.now }.debounce(400).collect { save() } }
-    LifecycleStartEffect(strip) { onStopOrDispose { save() } }
+    // Not for every pixel, because this only has to know which chapter it is and that someone is there.
+    LaunchedEffect(strip) { snapshotFlow { strip.now }.sample(2_000).collect { model.seen(it?.section) } }
+    LifecycleStartEffect(strip) {
+        model.seen(strip.section)
+        onStopOrDispose { save(); model.rest() }
+    }
 
     LaunchedEffect(strip) {
         snapshotFlow { list.isScrollInProgress || moving() }.filter { it }.collect { model.controls = false }

@@ -1,5 +1,9 @@
 package app.lumi.reader
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import kotlin.math.abs
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -74,11 +78,50 @@ abstract class StripState<S : OpenChapter>(val list: LazyListState) {
     /** Puts [y] of a chapter at [at] pixels from the top of the screen. */
     abstract fun goTo(section: S, y: Float, at: Float = 0f)
 
+    /** Where each part of the strip is in the list, by its key. */
+    abstract val places: Map<Any, Int>
+
+    /** True until the list has gone where it was sent, so that [keepPlace] doesn't send it back. */
+    private var sent = false
+
+    protected fun sendTo(index: Int, offset: Int) {
+        sent = true
+        list.requestScrollToItem(index, offset)
+    }
+
+    /**
+     * Has to run right before the list is measured. When parts above the screen come or go, the list finds its place again
+     * by itself, but it only looks about 100 parts around. Once a longer chapter was dropped, it stayed at the same number
+     * and so jumped almost a whole chapter ahead.
+     */
+    internal fun keepPlace() {
+        val places = places
+        Snapshot.withoutReadObservation {
+            if (sent) { sent = false; return@withoutReadObservation }
+            val before = list.firstVisibleItemIndex
+            val key = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == before }?.key ?: return@withoutReadObservation
+            val now = places[key] ?: return@withoutReadObservation
+            // Asking for a place stops a scroll, so the list does the small changes itself.
+            if (abs(now - before) > FAR) list.requestScrollToItem(now, list.firstVisibleItemScrollOffset)
+        }
+    }
+
     /** Goes to the beginning of a chapter. */
     open fun start(section: S) = goTo(section, 0f)
 
     /** How far through the chapter, from 0 to 1. */
     fun progress(spot: Spot<S>): Float = (spot.y / (spot.section.height - screen).coerceAtLeast(.001f)).coerceIn(0f, 1f)
+
+    private companion object {
+        const val FAR = 80
+    }
+}
+
+/** For the list of a strip: what's on screen stays there while chapters above it come and go. */
+fun Modifier.keepsPlace(strip: StripState<*>) = layout { measurable, limits ->
+    strip.keepPlace()
+    val list = measurable.measure(limits)
+    layout(list.width, list.height) { list.place(0, 0) }
 }
 
 /** The chapters that are open, one after the other, and everything the bars around them need. */
@@ -177,9 +220,9 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
 
     fun retry(section: S) = load(section, resume = sections.size == 1)
 
-    /** Scrolled far enough that the first chapter can go. The strip stays where it is. */
+    /** Scrolled far enough that the first chapters can go. The strip stays where it is. */
     fun arrived(section: S) {
-        if (sections.size > KEEP && sections.indexOf(section) >= KEEP - 1) drop(sections.first())
+        while (sections.size > KEEP && sections.indexOf(section) >= KEEP - 1) drop(sections.first())
     }
 
     private fun drop(section: S) {
@@ -195,7 +238,17 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
         parts.scope.launch { parts.library.savePlace(section.chapter, place.page, place.offset, if (progress < .01f) 0f else progress) }
     }
 
+    /** For the reading notes: something moved while this chapter was on screen. Null when none is there yet. */
+    fun seen(section: S?) {
+        val s = series ?: return
+        if (section != null && section.ready && section.startAt == null) parts.notes.seen(s, section.chapter)
+    }
+
+    /** Nobody is reading any more. */
+    fun rest() = parts.notes.rest()
+
     fun finished(section: S) {
+        parts.notes.finished(section.chapter)
         if (section.read) return
         section.read = true
         parts.scope.launch { parts.library.markRead(listOf(section.chapter)) }

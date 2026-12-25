@@ -140,8 +140,7 @@ class Pencil(val width: Float, val height: Float, val bold: List<String>, val li
 
 /** Anything that isn't here yet is drawn like this. */
 @Composable
-fun PencilSketch(sketch: Pencil, modifier: Modifier = Modifier, stretch: Boolean = false) {
-    val color = Lumi.colors.pencil
+fun PencilSketch(sketch: Pencil, modifier: Modifier = Modifier, stretch: Boolean = false, color: Color = Lumi.colors.pencil) {
     val bold = remember(sketch) { sketch.bold.map { PathParser().parsePathString(it).toPath() } }
     val light = remember(sketch) { sketch.light.map { PathParser().parsePathString(it).toPath() } }
     Canvas(modifier) {

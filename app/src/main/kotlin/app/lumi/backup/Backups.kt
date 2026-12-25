@@ -1,5 +1,7 @@
 package app.lumi.backup
 
+import app.lumi.data.OwnPictures
+import app.lumi.data.ReadingNote
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -46,7 +48,11 @@ import java.util.zip.ZipOutputStream
 data class BackupInfo(val format: Int = 1, val madeAt: Long, val series: Int, val sources: List<String>)
 
 @Serializable
-private class BackupData(val series: List<Series>, val chapters: List<Chapter>, val searches: List<PastSearch>, val settings: LumiSettings)
+private class BackupData(
+    val series: List<Series>, val chapters: List<Chapter>, val searches: List<PastSearch>, val settings: LumiSettings,
+    /** Null in backups from before Lumi took notes. */
+    val notes: List<ReadingNote>? = null,
+)
 
 /** A backup in the user's folder. */
 data class SavedBackup(val uri: Uri, val info: BackupInfo)
@@ -55,7 +61,7 @@ data class SavedBackup(val uri: Uri, val info: BackupInfo)
 class BadBackup(message: String = "That file isn't a Lumi backup.") : IOException(message)
 
 /**
- * Backups: one zip with the library, what was read, the settings and the sources. Downloaded chapters
+ * Backups: one zip with the library, what was read and when, the user's own covers, the settings and the sources. Downloaded chapters
  * stay out, because Lumi loads the next few again by itself.
  */
 @OptIn(ExperimentalSerializationApi::class)
@@ -65,6 +71,7 @@ class Backups(
     private val settings: DataStore<LumiSettings>,
     private val sources: SourceManager,
     private val downloads: Downloads,
+    private val pictures: OwnPictures,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Mutex()
@@ -81,11 +88,15 @@ class Backups(
         zip.putNextEntry(ZipEntry(DATA))
         val data = BackupData(
             series, chapters.map { it.copy(download = DownloadState.None, bytes = 0, asked = false) }, searches,
-            s.withPhoneOf(LumiSettings()),
+            s.withPhoneOf(LumiSettings()), db.notes().all(),
         )
         json.encodeToStream(data, zip)
         for ((_, file) in files) {
             zip.putNextEntry(ZipEntry(SOURCES + file.name))
+            file.inputStream().use { it.copyTo(zip) }
+        }
+        for (file in series.flatMap { it.look?.pictures.orEmpty() }.distinct().map(pictures::file).filter { it.exists() }) {
+            zip.putNextEntry(ZipEntry(PICTURES + file.name))
             file.inputStream().use { it.copyTo(zip) }
         }
         zip.finish()
@@ -117,6 +128,7 @@ class Backups(
         try {
             var data: BackupData? = null
             val plugins = mutableListOf<File>()
+            val looks = mutableListOf<File>()
             try {
                 ZipInputStream(input).use { zip ->
                     generateSequence { zip.nextEntry }.forEach { entry ->
@@ -124,6 +136,7 @@ class Backups(
                             entry.name == DATA -> data = json.decodeFromStream<BackupData>(zip)
                             // Only the last part of the name, so a file can't end up anywhere else.
                             entry.name.startsWith(SOURCES) -> File(folder, File(entry.name).name).also { f -> f.outputStream().use { zip.copyTo(it) }; plugins += f }
+                            entry.name.startsWith(PICTURES) -> File(folder, File(entry.name).name).also { f -> f.outputStream().use { zip.copyTo(it) }; looks += f }
                         }
                     }
                 }
@@ -139,12 +152,17 @@ class Backups(
             sources.replaceAll(plugins)
             // Chapters get the numbers from the backup, so anything stored under the old ones has to go.
             downloads.forgetAll()
+            looks.forEach(pictures::putBack)
             db.withTransaction {
                 db.series().deleteAll()
                 db.searches().clear()
                 new.series.chunked(100).forEach { db.series().insertAll(it) }
                 new.chapters.chunked(500).forEach { db.chapters().insert(it) }
                 new.searches.forEach { db.searches().save(it) }
+                new.notes?.let { notes ->
+                    db.notes().clear()
+                    notes.chunked(500).forEach { db.notes().insertAll(it) }
+                }
             }
             settings.updateData { new.settings.withPhoneOf(it) }
         } finally {
@@ -262,6 +280,7 @@ class Backups(
         private const val INFO = "about.json"
         private const val DATA = "lumi.json"
         private const val SOURCES = "sources/"
+        private const val PICTURES = "pictures/"
         private val NAME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss")
         private val OURS = Regex("""Lumi \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}( \(\d+\))?\.zip""")
         private val documents get() = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

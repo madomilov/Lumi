@@ -17,11 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import app.lumi.ui.components.buttonRoom
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import app.lumi.ui.components.clockRoom
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -79,7 +79,7 @@ val Chapter.heading: String get() = numberText?.takeIf { title != "Chapter $it" 
 @Composable
 fun TopBar(chapter: Chapter?, series: String, onBack: () -> Unit, onSeries: () -> Unit, onSettings: () -> Unit) {
     val c = Lumi.colors
-    Column(Modifier.fillMaxWidth().background(c.paper).tap(role = null) {}.statusBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(c.paper).tap(role = null) {}.clockRoom()) {
         Row(Modifier.fillMaxWidth().height(59.5.dp).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Icons.Back, "Close reader", onBack)
             Column(Modifier.weight(1f).heightIn(min = 46.dp).tap("Open the series page", onClick = onSeries), verticalArrangement = Arrangement.Center) {
@@ -97,7 +97,7 @@ fun <S : OpenChapter> BottomBar(model: Reading<S>, section: S?, onList: () -> Un
     val c = Lumi.colors
     val before = section?.chapter?.let(model::before)
     val after = section?.chapter?.let(model::after)
-    Column(Modifier.fillMaxWidth().background(c.paper).tap(role = null) {}.navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(c.paper).tap(role = null) {}.buttonRoom()) {
         Box(Modifier.fillMaxWidth().height(LumiShape.border).background(c.ink))
         Row(Modifier.fillMaxWidth().height(63.5.dp)) {
             BarButton(before?.let { "Previous: ${it.short}" } ?: "No earlier chapter", Modifier.width(82.dp), before != null, onClick = { before?.let(model::show) }) {

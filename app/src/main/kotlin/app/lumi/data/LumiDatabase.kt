@@ -1,5 +1,6 @@
 package app.lumi.data
 
+import androidx.room.TypeConverters
 import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
@@ -13,12 +14,18 @@ import androidx.room.Upsert
 import app.lumi.novels.Books
 import kotlinx.coroutines.flow.Flow
 
-/** Version 2 brought novels. */
-@Database(entities = [Series::class, Chapter::class, PastSearch::class], version = 2, autoMigrations = [AutoMigration(from = 1, to = 2)])
+/** Version 2 brought novels, and version 3 the user's own looks and the reading notes. */
+@Database(
+    entities = [Series::class, Chapter::class, PastSearch::class, ReadingNote::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+)
+@TypeConverters(LookText::class)
 abstract class LumiDatabase : RoomDatabase() {
     abstract fun series(): SeriesDao
     abstract fun chapters(): ChapterDao
     abstract fun searches(): SearchDao
+    abstract fun notes(): NoteDao
 }
 
 private const val CARD = """
@@ -99,6 +106,12 @@ interface SeriesDao {
 
     @Query("UPDATE series SET spine = :colour WHERE id = :id")
     suspend fun setSpine(id: Long, colour: Int)
+
+    @Query("UPDATE series SET look = :look WHERE id = :id")
+    suspend fun setLook(id: Long, look: OwnLook?)
+
+    @Query("SELECT * FROM series WHERE look IS NOT NULL")
+    suspend fun withLook(): List<Series>
 
     @Query("UPDATE series SET lastReadAt = :at WHERE id = :id")
     suspend fun setLastRead(id: Long, at: Long)

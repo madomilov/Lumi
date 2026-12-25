@@ -1,5 +1,7 @@
 package app.lumi.reader
 
+import app.lumi.novels.BookArt
+import app.lumi.ui.components.SeriesArt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lumi.data.wantsPerson
 import app.lumi.library.askWhereYouAre
@@ -10,7 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import app.lumi.ui.components.buttonRoom
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -40,7 +42,6 @@ import app.lumi.data.short
 import app.lumi.lumi
 import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
-import app.lumi.ui.components.CoverArt
 import app.lumi.ui.components.Drawn
 import app.lumi.ui.components.Icons
 import app.lumi.ui.components.LinkButton
@@ -102,11 +103,9 @@ private fun Newest(model: Reading<*>, section: OpenChapter, prefs: ReaderSetting
         if (section.read && series.inLibrary && left == 0) { delay(500); inked = true } else inked = false
     }
     Page(prefs) { front, button ->
-        CoverArt(
-            series.coverUrl, series.sourceId,
-            Modifier.padding(bottom = 22.dp).size(190.dp, 262.dp).border(LumiShape.border, front).padding(LumiShape.border),
-            if (inked) Drawn.Ink else Drawn.Colour, series.cropX, series.cropY,
-        )
+        val frame = Modifier.padding(bottom = 22.dp).size(190.dp, 262.dp).border(LumiShape.border, front).padding(LumiShape.border)
+        val drawn = if (inked) Drawn.Ink else Drawn.Colour
+        if (series.novel) BookArt(series, frame, drawn) else SeriesArt(series, frame, drawn)
         Title(
             when {
                 left > 0 || !series.inLibrary && !finished -> "Latest chapter read"
@@ -161,7 +160,7 @@ private fun Page(
 ) {
     val (back, front) = prefs.background.colours
     Column(
-        Modifier.fillMaxWidth().background(back).then(modifier).padding(start = 26.dp, end = 26.dp, top = 44.dp, bottom = 56.dp).navigationBarsPadding(),
+        Modifier.fillMaxWidth().background(back).then(modifier).padding(start = 26.dp, end = 26.dp, top = 44.dp, bottom = 56.dp).buttonRoom(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

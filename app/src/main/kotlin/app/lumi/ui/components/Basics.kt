@@ -1,5 +1,10 @@
 package app.lumi.ui.components
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -20,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicText
@@ -56,6 +60,19 @@ import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiMotion
 import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
+
+/**
+ * Where the clock is, and Android's buttons. It's the same whether they're showing or not, so no page moves when they
+ * come back after reading.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+val clockInsets: WindowInsets @Composable get() = WindowInsets.statusBarsIgnoringVisibility
+
+@OptIn(ExperimentalLayoutApi::class)
+val buttonInsets: WindowInsets @Composable get() = WindowInsets.navigationBarsIgnoringVisibility
+
+@Composable fun Modifier.clockRoom() = windowInsetsPadding(clockInsets)
+@Composable fun Modifier.buttonRoom() = windowInsetsPadding(buttonInsets)
 
 @Composable
 fun Txt(
@@ -225,7 +242,7 @@ fun SwitchRow(title: String, small: String?, on: Boolean, onChange: (Boolean) ->
 @Composable
 fun PageTop(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, end: @Composable () -> Unit = {}) {
     Row(
-        modifier.statusBarsPadding().fillMaxWidth().heightIn(min = 74.dp)
+        modifier.clockRoom().fillMaxWidth().heightIn(min = 74.dp)
             .padding(start = if (onBack == null) LumiShape.margin else 8.dp, end = LumiShape.margin, top = 20.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,

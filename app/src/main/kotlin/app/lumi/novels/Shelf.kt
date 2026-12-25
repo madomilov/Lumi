@@ -1,5 +1,15 @@
 package app.lumi.novels
 
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.lumi.data.SpineKind
+import app.lumi.lumi
+import app.lumi.ui.components.MovedArt
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -131,6 +141,8 @@ private class Swipe {
 internal fun Shelf(
     cards: List<SeriesCard>, height: Float, width: Float, at: Animatable<Float, *>,
     onOpen: (SeriesCard) -> Unit, onHold: (SeriesCard) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier,
+    /** The book in front while its looks are being changed, and how far it's closed to show its spine. */
+    dress: Dressing? = null, shut: () -> Float = { 0f },
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
@@ -174,7 +186,7 @@ internal fun Shelf(
                                     onClickLabel = if (i == front) "Open" else "Take it off the shelf",
                                     onLongClickLabel = "Options", onLongClick = { onHold(card) },
                                 ) { if (i == front) onOpen(card) else goTo(i.toFloat()) },
-                        ) { if (near) Book(card, sizes[i], i == front) { (1 - abs(i - at.value)).coerceIn(0f, 1f) } }
+                        ) { if (near) Book(card, sizes[i], i == front, dress?.takeIf { it.id == card.series.id }) { (1 - abs(i - at.value)).coerceIn(0f, 1f) * if (i == front) 1 - shut() else 1f } }
                     }
                 }
             },
@@ -182,7 +194,7 @@ internal fun Shelf(
             {
                 cards.forEachIndexed { i, card ->
                     if (card.fresh > 0) key(card.series.id) {
-                        SpeechBubble(if (i == front) "${card.fresh} new" else "${card.fresh}", Modifier.clearAndSetSemantics {}.widthIn(min = if (i == front) 74.dp else 40.dp))
+                        SpeechBubble(if (i == front) "${card.fresh} new" else "${card.fresh}", Modifier.clearAndSetSemantics {}.graphicsLayer { if (i == front) alpha = 1 - shut() }.widthIn(min = if (i == front) 74.dp else 40.dp))
                     }
                 }
             },
@@ -192,11 +204,14 @@ internal fun Shelf(
     ) { (books, slot, bubbles), limits ->
         val places = ShelfPlaces(sizes, at.value.coerceIn(0f, last), width)
         val tall = limits.maxHeight
-        val drawn = books.mapIndexed { i, b -> b.measure(Constraints.fixed(places.widths[i].dp.roundToPx(), sizes[i].height.dp.roundToPx())) }
+        // A book that's closed for its spine stands in the middle of the place it had.
+        val closed = shut()
+        val wide = places.widths.mapIndexed { i, w -> if (i == front) w - (w - sizes[i].spine) * closed else w }
+        val drawn = books.mapIndexed { i, b -> b.measure(Constraints.fixed(wide[i].dp.roundToPx(), sizes[i].height.dp.roundToPx())) }
         val add = slot.first().measure(Constraints.fixed(SLOT.dp.roundToPx(), (height * .8f).dp.roundToPx()))
         val said = bubbles.map { it.measure(Constraints()) }
         layout(limits.maxWidth, tall) {
-            drawn.forEachIndexed { i, b -> b.place(places.lefts[i].dp.roundToPx(), tall - b.height) }
+            drawn.forEachIndexed { i, b -> b.place((places.lefts[i] + (places.widths[i] - wide[i]) / 2).dp.roundToPx(), tall - b.height) }
             add.place(places.slot.dp.roundToPx(), tall - add.height)
             cards.indices.filter { cards[it].fresh > 0 }.forEachIndexed { k, i ->
                 val open = places.open[i]
@@ -210,7 +225,7 @@ internal fun Shelf(
 }
 
 @Composable
-private fun Book(card: SeriesCard, size: BookSize, front: Boolean, open: () -> Float) {
+private fun Book(card: SeriesCard, size: BookSize, front: Boolean, dress: Dressing?, open: () -> Float) {
     val s = card.series
     val line = Lumi.colors.line
     val ink = card.caughtUp
@@ -227,18 +242,45 @@ private fun Book(card: SeriesCard, size: BookSize, front: Boolean, open: () -> F
         }.clipToBounds().background(cloth),
         contentAlignment = Alignment.Center,
     ) {
-        BookArt(s, Modifier.requiredSize(size.cover.dp, size.height.dp), if (ink) Drawn.Ink else Drawn.Colour)
+        val drawn = if (ink) Drawn.Ink else Drawn.Colour
+        BookArt(s, Modifier.requiredSize(size.cover.dp, size.height.dp), drawn, onSize = { dress?.coverSize = it })
+        val look = s.look
+        val name = look?.name?.trim()?.ifEmpty { null } ?: s.title
+        val named = look?.named != false
+        val parts = LocalContext.current.lumi
+        val picture = remember(s.look, s.coverUrl, s.sourceId) {
+            when (look?.spine) {
+                SpineKind.Own -> look.spinePicture?.let(parts.pictures::file)
+                SpineKind.Strip -> s.coverPicture(parts)
+                else -> null
+            }
+        }
+        var lost by remember(picture) { mutableStateOf(false) }
+        val shown = Modifier.fillMaxSize().graphicsLayer { alpha = (1 - open() * 1.8f).coerceIn(0f, 1f) }.background(cloth)
+        if (picture != null && look != null && !lost) return@Box Box(shown, contentAlignment = Alignment.TopCenter) {
+            MovedArt(picture, Modifier.requiredSize(size.spine.dp, size.height.dp), drawn, look.spineX, look.spineY, look.spineZoom, onSize = { dress?.spineSize = it }, onFail = { lost = true })
+            if (named) OutlinedName(name)
+        }
         Column(
-            Modifier.fillMaxSize().graphicsLayer { alpha = (1 - open() * 1.8f).coerceIn(0f, 1f) }.background(cloth),
+            shown,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.fillMaxWidth().height(86.dp).clipToBounds().drawWithContent {
                 drawContent()
                 drawRect(line, Offset(0f, this.size.height - LumiShape.artLine.toPx()), Size(this.size.width, LumiShape.artLine.toPx()))
-            }, contentAlignment = Alignment.Center) { BookArt(s, Modifier.requiredSize(64.dp, 96.dp), if (ink) Drawn.Ink else Drawn.Colour) }
-            Txt(s.title, Modifier.padding(top = 13.dp, bottom = 10.dp).sideways(), anek(18f, 800, 92f, 1f, -.005f), words, maxLines = 1)
+            }, contentAlignment = Alignment.Center) { BookArt(s, Modifier.requiredSize(64.dp, 96.dp), drawn) }
+            if (named) Txt(name, Modifier.padding(top = 13.dp, bottom = 10.dp).sideways(), anek(18f, 800, 92f, 1f, -.005f), words, maxLines = 1)
         }
     }
+}
+
+/** A name that can be read on any picture. */
+@Composable
+private fun OutlinedName(text: String) = Box(Modifier.padding(top = 11.dp, bottom = 10.dp).sideways()) {
+    val style = anek(21f, 800, 100f, 1f, -.005f)
+    val edge = with(LocalDensity.current) { 5.dp.toPx() }
+    BasicText(text, Modifier.clearAndSetSemantics {}, style.copy(color = Ink, drawStyle = Stroke(edge, join = StrokeJoin.Round)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    BasicText(text, style = style.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** Text from top to bottom, the way it's printed on a spine. */
@@ -254,8 +296,10 @@ private val empty = Pencil(44f, 100f, bold = listOf("M2 100L3 2L42 1L42 100"))
 /** The place for one more book. */
 @Composable
 private fun Slot(onAdd: () -> Unit) = Box(Modifier.tap(onClick = onAdd).semantics { contentDescription = "Add a book" }, contentAlignment = Alignment.Center) {
-    PencilSketch(empty, Modifier.fillMaxSize(), stretch = true)
-    Icon(Icons.Plus, color = Lumi.colors.pencil)
+    // Pencil blue would get lost on a wall that can have any colour.
+    val on = if (Lumi.colors.night) Color.White else Ink
+    PencilSketch(empty, Modifier.fillMaxSize(), stretch = true, color = on)
+    Icon(Icons.Plus, color = on)
 }
 
 /** What the books stand on. */

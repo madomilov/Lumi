@@ -8,13 +8,14 @@
 //   curl "http://localhost:8766/set?down=1"                         every page fails, down=0 ends it
 //   curl "http://localhost:8766/set?version=1.0.1"                  a newer version of the source
 //   curl "http://localhost:8766/set?slow=800"                       every page takes that many milliseconds
+//   curl "http://localhost:8766/set?long=160"                       every chapter gets that many more paragraphs
 
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { deflateSync } from 'node:zlib';
 
 const PER_PAGE = 100;
-const state = { down: 0, slow: 0, version: '1.0.0', asked: [] };
+const state = { down: 0, slow: 0, long: 0, version: '1.0.0', asked: [] };
 
 const novels = [
   ['lamplighter', "The Lamplighter's Debt", 'Ines Marrow', 'Ongoing', 2412, [38, 70, 120], 'Fantasy, Mystery', 'Every lamp in Harrow is lit with a year of somebody\'s life. Tobin lights them, and keeps the count.'],
@@ -42,7 +43,7 @@ const lines = [
 function prose(seed) {
   let n = seed * 7919 + 13;
   const next = max => (n = (n * 48271) % 2147483647) % max;
-  return Array.from({ length: 24 + next(18) }, () => lines[next(lines.length)].replace('{a}', words[next(words.length)]).replace('{b}', words[next(words.length)]));
+  return Array.from({ length: 24 + next(18) + Number(state.long) }, () => lines[next(lines.length)].replace('{a}', words[next(words.length)]).replace('{b}', words[next(words.length)]));
 }
 
 const titles = ['A Light Left On', 'Small Change', 'What the River Kept', 'Second Bell', 'The Wrong Stairs', 'Snow by Evening', 'An Honest Sum', 'The Gate, Again'];

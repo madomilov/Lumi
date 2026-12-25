@@ -93,7 +93,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
             shell.showSheet {
                 SheetTitle(s.title)
                 if (next != null) Row2("${if (next.started) "Continue" else "Read"} ${next.short}", null, icon = Icons.Play, onClick = { shell.open(Screen.Reader(next.id)) })
-                Row2("Move the picture", "Drag it to where it looks best", icon = Icons.Library, onClick = { shell.moveCover(parts, s, panel) })
+                Row2("Change the picture", "Move it, or use your own", icon = Icons.Library, onClick = { shell.moveCover(parts, s, panel) })
                 PinRow(s)
                 if (card.unread > 0) Row2("Mark every chapter as read", null, icon = Icons.Check, onClick = { markAll(s, true) })
                 Row2("Remove from library", "Also deletes its downloads", icon = Icons.Trash, onClick = { remove(s) })
@@ -112,6 +112,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
             shell.showSheet {
                 SheetTitle(s.title)
                 if (held && next != null) Row2("${if (next.started) "Continue" else "Read"} ${next.short}", null, icon = Icons.Play, onClick = { shell.open(Screen.Reader(next.id)) })
+                if (s.inLibrary) Row2("Change how it looks", "Its cover and its spine", icon = Icons.Library, onClick = { dress(s) })
                 if (unread > 0) Row2("Mark every chapter as read", "$unread to read", icon = Icons.Check, onClick = { markAll(s, true) })
                 else if (all.isNotEmpty()) Row2("Mark every chapter as unread", null, icon = Icons.Refresh, onClick = { markAll(s, false) })
                 if (!s.fromFiles) {
@@ -125,6 +126,13 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
                 Row2("Remove from library", if (s.fromFiles) "Deletes Lumi's copy. Your own files stay" else "Also deletes its downloads", icon = Icons.Trash, onClick = { remove(s) })
             }
         }
+    }
+
+    /** Opens the shelf with this book in front, ready to be changed. */
+    private fun dress(s: Series) {
+        shell.backToLibrary()
+        shell.dress = s.id
+        parts.scope.launch { parts.settings.updateData { it.copy(novels = true) } }
     }
 
     /** A pinned novel is on the phone from the first chapter to the last, and new ones join it. */

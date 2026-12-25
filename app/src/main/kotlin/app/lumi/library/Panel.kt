@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.statusBarsPadding
+import app.lumi.ui.components.clockRoom
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -146,7 +146,7 @@ fun IdeaPanel(spec: PanelSpec<Idea>, coverId: Long, onOpen: () -> Unit, onHold: 
         if (hero) {
             // A caption, in the corner where comics put them.
             Box(
-                Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 14.dp, top = 70.dp)
+                Modifier.align(Alignment.TopStart).clockRoom().padding(start = 14.dp, top = 70.dp)
                     .background(Color.White).border(LumiShape.border, Ink).padding(start = 11.dp, end = 11.dp, top = 6.dp, bottom = 4.dp),
             ) { Txt("You're caught up. Try this one?", Modifier.semantics { heading() }, anek(15f, 700, lineHeight = 1.25f), Ink) }
             HeroWords(q, s.title, why) {

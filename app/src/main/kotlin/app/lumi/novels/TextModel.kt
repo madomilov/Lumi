@@ -151,7 +151,7 @@ class TextStrip(list: LazyListState, private val model: TextModel) : StripState<
     val items: List<TextItem> by derivedStateOf {
         model.sections.flatMap { s -> List(s.laid?.size ?: 0) { TextItem(s, it) } + TextItem(s, 0, end = true) }
     }
-    private val byKey: Map<Any, TextItem> by derivedStateOf { items.associateBy { it.key } }
+    override val places: Map<Any, Int> by derivedStateOf { items.withIndex().associate { (i, item) -> item.key to i } }
 
     private fun top(item: TextItem) = if (item.end) item.section.height else item.section.tops[item.index]
 
@@ -159,7 +159,7 @@ class TextStrip(list: LazyListState, private val model: TextModel) : StripState<
     fun spot(at: Float, from: Float = 0f): Spot<TextSection>? {
         val seen = list.layoutInfo.visibleItemsInfo
         val item = seen.find { at < it.offset + it.size } ?: seen.lastOrNull() ?: return null
-        val mine = byKey[item.key] ?: return null
+        val mine = places[item.key]?.let(items::get) ?: return null
         return Spot(mine.section, top(mine) + from - item.offset)
     }
 
@@ -169,7 +169,7 @@ class TextStrip(list: LazyListState, private val model: TextModel) : StripState<
         val items = items
         val piece = if (section.ready && y < section.height) section.pieceAt(y) else -1
         val index = items.indexOfFirst { it.section === section && if (piece < 0) it.end else !it.end && it.index == piece }
-        if (index >= 0) list.requestScrollToItem(index, (y - top(items[index]) - at).roundToInt())
+        if (index >= 0) sendTo(index, (y - top(items[index]) - at).roundToInt())
     }
 
     /** The end of the chapter before goes behind the top bar, so that the title isn't there. */

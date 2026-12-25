@@ -1,5 +1,10 @@
 package app.lumi.ui
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.core.view.WindowInsetsCompat
+import androidx.navigation.NavBackStackEntry
+import app.lumi.ui.components.clockInsets
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import app.lumi.updates.Alerts
@@ -19,7 +24,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.BoxScope
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
@@ -41,17 +45,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import app.lumi.ui.components.buttonRoom
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -134,10 +135,16 @@ class Shell(private val nav: NavHostController?) {
     internal var sheet by mutableStateOf<Sheet?>(null)
     internal var toast by mutableStateOf<Toast?>(null)
 
-    /** [clear] keeps what's behind it visible, and [low] leaves more of it. A sheet that isn't [scrolling] by itself brings its own list. */
-    internal class Sheet(val clear: Boolean, val low: Boolean, val scrolling: Boolean, val content: @Composable ColumnScope.() -> Unit)
+    /**
+     * [clear] keeps what's behind it visible, and [low] leaves more of it. With [through], what's behind it can be touched as
+     * well. A sheet that isn't [scrolling] by itself brings its own list.
+     */
+    internal class Sheet(val clear: Boolean, val low: Boolean, val scrolling: Boolean, val through: Boolean, val content: @Composable ColumnScope.() -> Unit)
 
     internal class Toast(val text: String, val action: String?, val onAction: () -> Unit)
+
+    /** A novel that the shelf should open for changing how it looks. */
+    var dress by mutableStateOf<Long?>(null)
 
     /** The screen that has art behind the status bar now, if any. The clock and battery are white then. */
     var artOnTop by mutableStateOf<Any?>(null)
@@ -183,8 +190,8 @@ class Shell(private val nav: NavHostController?) {
     }
 
     /** Slides up a sheet. Content scrolls by itself and brings its own side padding of 18. */
-    fun showSheet(clear: Boolean = false, low: Boolean = false, scrolling: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-        sheet = Sheet(clear, low, scrolling, content)
+    fun showSheet(clear: Boolean = false, low: Boolean = false, scrolling: Boolean = true, through: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+        sheet = Sheet(clear, low, scrolling, through, content)
     }
 
     val sheetOpen: Boolean get() = sheet != null
@@ -214,7 +221,8 @@ fun Modifier.sharedCover(seriesId: Long): Modifier {
         this@sharedCover.sharedElement(
             rememberSharedContentState("cover-$seriesId"),
             visibility,
-            boundsTransform = { _, _ -> tween(LumiMotion.COVER, easing = LumiMotion.ease) },
+            // Going back is quicker than going in, and then the cover gets smaller.
+            boundsTransform = { from, to -> tween(if (to.height < from.height) LumiMotion.COVER_BACK else LumiMotion.COVER, easing = LumiMotion.ease) },
         )
     }
 }
@@ -231,7 +239,7 @@ fun BoxScope.StatusStrip(art: () -> Boolean) {
     }
     val paper = Lumi.colors.paper
     Box(
-        Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsTopHeight(clockInsets)
             .background(if (on) Brush.verticalGradient(listOf(Color(0x7315131C), Color.Transparent)) else SolidColor(paper)),
     )
 }
@@ -242,6 +250,14 @@ private fun Page(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) 
     content()
     StatusStrip { false }
 }
+
+/** One of the four tabs. The bar lies on top of all pages, so that none of them changes its size when it comes and goes. */
+@Composable
+private fun AboveTabs(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize().buttonRoom().padding(bottom = TAB_BAR)) { content() }
+
+private val TAB_BAR = 68.dp
+
+private fun NavBackStackEntry.isTab() = tabs.any { destination.hasRoute(it.screen::class) }
 
 private class Tab(val screen: Screen, val name: String, val icon: LumiIcon)
 
@@ -276,25 +292,37 @@ fun LumiRoot(goTo: MutableStateFlow<Screen?> = MutableStateFlow(null), nav: NavH
         if (window != null) WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !night && !art
     }
 
+    // The clock and Android's buttons come back the moment a chapter is left, and not once it's out of sight.
+    val reading = entry?.destination?.hasRoute(Screen.Reader::class) == true
+    LaunchedEffect(reading) {
+        if (!reading && window != null) WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
+    }
+
     CompositionLocalProvider(LocalShell provides shell) {
         Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) {
-            Column(Modifier.fillMaxSize()) {
-                SharedTransitionLayout(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxSize()) {
+                val calm = Lumi.calm
+                SharedTransitionLayout(Modifier.fillMaxSize()) {
                     val shared = this
                     @Composable
                     fun AnimatedVisibilityScope.Place(content: @Composable () -> Unit) =
-                        CompositionLocalProvider(LocalShared provides (shared to this), content = content)
-                    val time = if (Lumi.calm) 0 else 200
+                        CompositionLocalProvider(LocalShared provides (shared to this)) {
+                            // Its own paper, because the page below stays until this one is all there.
+                            Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) { content() }
+                        }
                     NavHost(
                         nav,
                         Screen.Library,
-                        enterTransition = { fadeIn(tween(time)) },
-                        exitTransition = { fadeOut(tween(time)) },
+                        // A page appears on top of the one below, and goes away from on top of it. Tabs change at once.
+                        enterTransition = { if (calm || initialState.isTab() && targetState.isTab()) EnterTransition.None else fadeIn(tween(LumiMotion.OPEN)) },
+                        exitTransition = { if (calm || initialState.isTab() && targetState.isTab()) ExitTransition.None else ExitTransition.KeepUntilTransitionsFinished },
+                        popEnterTransition = { EnterTransition.None },
+                        popExitTransition = { if (calm || initialState.isTab() && targetState.isTab()) ExitTransition.None else fadeOut(tween(LumiMotion.CLOSE)) },
                     ) {
-                        composable<Screen.Library> { Place { LibraryScreen() } }
-                        composable<Screen.Search> { Place { Page { SearchScreen() } } }
-                        composable<Screen.Sources> { Place { Page { SourcesScreen() } } }
-                        composable<Screen.Downloads> { Place { Page { DownloadsScreen() } } }
+                        composable<Screen.Library> { Place { AboveTabs { LibraryScreen() } } }
+                        composable<Screen.Search> { Place { AboveTabs { Page { SearchScreen() } } } }
+                        composable<Screen.Sources> { Place { AboveTabs { Page { SourcesScreen() } } } }
+                        composable<Screen.Downloads> { Place { AboveTabs { Page { DownloadsScreen() } } } }
                         composable<Screen.Settings> { Place { Page { SettingsScreen() } } }
                         composable<Screen.Pick> { Place { Page { PickScreen(it.toRoute<Screen.Pick>().link) } } }
                         composable<Screen.SourceSettings> { Place { Page { SourceSettingsScreen(it.toRoute<Screen.SourceSettings>().sourceId) } } }
@@ -303,9 +331,13 @@ fun LumiRoot(goTo: MutableStateFlow<Screen?> = MutableStateFlow(null), nav: NavH
                         composable<Screen.Reader> { Place { ReaderScreen(it.toRoute<Screen.Reader>().chapterId) } }
                     }
                 }
-                if (tab != null) TabBar(tab.screen, shell::openTab)
+                var last by remember { mutableStateOf<Screen>(Screen.Library) }
+                if (tab != null) last = tab.screen
+                AnimatedVisibility(tab != null, Modifier.align(Alignment.BottomCenter), enter = EnterTransition.None, exit = fadeOut(tween(if (calm) 0 else LumiMotion.OPEN))) {
+                    TabBar(last, shell::openTab)
+                }
             }
-            ToastHost(shell, Modifier.align(Alignment.BottomCenter).padding(bottom = if (tab != null) 68.dp else 0.dp))
+            ToastHost(shell, Modifier.align(Alignment.BottomCenter).padding(bottom = if (tab != null) TAB_BAR else 0.dp))
             SheetHost(shell)
         }
     }
@@ -329,7 +361,7 @@ private fun AskAboutAlerts() {
 @Composable
 private fun TabBar(current: Screen, onOpen: (Screen) -> Unit) {
     val c = Lumi.colors
-    Column(Modifier.fillMaxWidth().background(c.paper).windowInsetsPadding(WindowInsets.navigationBars)) {
+    Column(Modifier.fillMaxWidth().background(c.paper).buttonRoom()) {
         Box(Modifier.fillMaxWidth().height(LumiShape.border).background(c.ink))
         Row(Modifier.fillMaxWidth().height(65.5.dp).selectableGroup()) {
             tabs.forEach { t ->
@@ -385,7 +417,7 @@ private fun SheetHost(shell: Shell) {
     LaunchedEffect(content == null) { if (content == null && shown != null) focus.clearFocus() }
     val time = if (Lumi.calm) 0 else LumiMotion.SHEET
 
-    AnimatedVisibility(content != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+    AnimatedVisibility(content != null && !content.through, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
         Box(Modifier.fillMaxSize().background(if (shown?.clear == true) Color.Transparent else Color(0x8C0A0812)).tap(label = "Close", role = null) { shell.hideSheet() })
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -399,7 +431,7 @@ private fun SheetHost(shell: Shell) {
                     Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * (if (shown?.low == true) .58f else .86f))
                         .clip(SlantTop).background(c.sheet).tap(role = null) {}.semantics { paneTitle = "Options" }
                         .then(if (shown?.scrolling != false) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                        .padding(top = 40.dp, bottom = 18.dp).navigationBarsPadding(),
+                        .padding(top = 40.dp, bottom = 18.dp).buttonRoom(),
                     content = { shown?.content?.invoke(this) },
                 )
                 Canvas(Modifier.fillMaxWidth().height(1.dp)) {
@@ -423,7 +455,7 @@ private fun ToastHost(shell: Shell, modifier: Modifier) {
             shell.toast = null
         }
     }
-    AnimatedVisibility(toast != null, modifier.navigationBarsPadding(), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+    AnimatedVisibility(toast != null, modifier.buttonRoom(), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
         Row(
             Modifier.padding(14.dp).fillMaxWidth().background(c.ink).heightIn(min = 52.dp)
                 .padding(start = 17.dp, end = 8.dp, top = 7.dp, bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },

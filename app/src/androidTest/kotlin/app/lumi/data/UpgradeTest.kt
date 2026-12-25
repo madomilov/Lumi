@@ -30,7 +30,7 @@ class UpgradeTest {
             )
             old.execSQL("INSERT INTO searches (text, at) VALUES ('old', 1)")
         }
-        helper.runMigrationsAndValidate(NAME, 2, true).close()
+        helper.runMigrationsAndValidate(NAME, 3, true).close()
 
         val db = Room.databaseBuilder(here.targetContext, LumiDatabase::class.java, NAME).build()
         try {
@@ -38,10 +38,42 @@ class UpgradeTest {
                 val s = db.series().libraryOnce().single()
                 assertEquals(listOf("Old Series", true, false, 6L), listOf(s.title, s.pinned, s.alerts, s.lastReadAt))
                 assertFalse(s.novel)
+                assertEquals(null, s.look)
                 val chapters = db.chapters().of(7)
                 assertEquals(listOf(true, false, false), chapters.map { it.read })
                 assertEquals(12 to .5f, chapters[1].page to chapters[1].progress)
                 assertEquals(List(3) { DownloadState.Done }, chapters.map { it.download })
+            }
+        } finally {
+            db.close()
+            here.targetContext.deleteDatabase(NAME)
+        }
+    }
+
+    @Test fun aShelfFromBeforeOwnLooksStays() {
+        helper.createDatabase(NAME, 2).use { old ->
+            old.execSQL(
+                "INSERT INTO series (id, sourceId, url, title, status, memo, inLibrary, pinned, alerts, addedAt, lastReadAt, checkedAt, bannerCheckedAt, novel, spine, coverUrl) " +
+                    "VALUES (3, 99, '/n', 'Old Novel', 1, '{}', 1, 0, 1, 5, 6, 7, 0, 1, -1234, '/cover')",
+            )
+        }
+        helper.runMigrationsAndValidate(NAME, 3, true).close()
+
+        val db = Room.databaseBuilder(here.targetContext, LumiDatabase::class.java, NAME).build()
+        try {
+            runBlocking {
+                val s = db.series().libraryOnce().single()
+                assertEquals(listOf("Old Novel", true, -1234, "/cover", null), listOf(s.title, s.novel, s.spine, s.coverUrl, s.look))
+                val look = OwnLook(CoverKind.Own, "a.jpg", spine = SpineKind.Own, spinePicture = "b.jpg", named = false)
+                db.series().setLook(3, look)
+                assertEquals(look, db.series().get(3)?.look)
+                assertEquals(1, db.series().withLook().size)
+                db.series().setLook(3, null)
+                assertEquals(0, db.series().withLook().size)
+                db.notes().insert(ReadingNote(0, 3, "Old Novel", true, "Chapter 1", 1f, 1000, 60, true))
+                // Taking the novel away must not take away that it was read.
+                db.series().delete(3)
+                assertEquals(60, db.notes().all().single().seconds)
             }
         } finally {
             db.close()

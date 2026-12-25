@@ -143,7 +143,11 @@ object LumiMotion {
     val ease = CubicBezierEasing(.2f, .8f, .2f, 1f)
     const val CONTROL = 220
     const val SHEET = 280
-    const val COVER = 300
+    /** A page that opens, and one that closes. Going back should feel like nothing. */
+    const val OPEN = 160
+    const val CLOSE = 100
+    const val COVER = 260
+    const val COVER_BACK = 180
     /** Ink turning into colour, and back. */
     const val INK = 1100
 }

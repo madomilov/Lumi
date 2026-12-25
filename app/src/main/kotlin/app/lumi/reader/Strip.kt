@@ -104,7 +104,7 @@ class PageStrip(list: LazyListState, private val model: ReaderModel) : StripStat
             } + Piece.End(s, instead = s.pages == null)
         }
     }
-    private val byKey: Map<Any, Piece> by derivedStateOf { pieces.associateBy { it.key } }
+    override val places: Map<Any, Int> by derivedStateOf { pieces.withIndex().associate { (i, piece) -> piece.key to i } }
 
     fun top(piece: Piece): Float = when (piece) {
         is Piece.Frame -> piece.section.tops[piece.page.index]
@@ -117,7 +117,7 @@ class PageStrip(list: LazyListState, private val model: ReaderModel) : StripStat
         if (width == 0) return null
         val items = list.layoutInfo.visibleItemsInfo
         val item = items.find { at < it.offset + it.size } ?: items.lastOrNull() ?: return null
-        val piece = byKey[item.key] ?: return null
+        val piece = places[item.key]?.let(pieces::get) ?: return null
         return Spot(piece.section, top(piece) + (from - item.offset) / width)
     }
 
@@ -136,7 +136,7 @@ class PageStrip(list: LazyListState, private val model: ReaderModel) : StripStat
             index = pieces.indexOfFirst { it.section === section && (it is Piece.Frame && it.page.index == page || it is Piece.Slice && it.image.page == page && it.index == slice) }
         }
         if (index < 0) return
-        list.requestScrollToItem(index, ((y - top(pieces[index])) * width - at).roundToInt())
+        sendTo(index, ((y - top(pieces[index])) * width - at).roundToInt())
     }
 
     /** Changes the width and keeps the same spot at the top of the screen. */
@@ -244,6 +244,7 @@ fun Strip(model: ReaderModel, strip: PageStrip, prefs: ReaderSettings, end: @Com
                 scope.launch { strip.zoomAt(p, (strip.view.width * settings.stripWidth).roundToInt(), calm) }
             }
             .scrollable2D(drag, enabled = strip.zoom > 1f)
+            .keepsPlace(strip)
             // Until it's at the right spot, the pencil page behind it shows.
             .graphicsLayer { alpha = if (model.sections.any { it.startAt != null }) 0f else 1f }
             .readerLight(prefs),

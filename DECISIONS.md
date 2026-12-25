@@ -144,3 +144,32 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **Files that belong together** become one novel, in the right order. Lumi tells by the series named inside, or by the same title and writer with different numbers. You can change it before you add them.
 - **Copies aren't in backups**, because a backup should stay small. After a restore on another phone, the novel's page asks for the file, and your place is still there. Lumi refuses if the files have fewer chapters than before, because you'd lose what you read.
 - **Suggestions and wide pictures** from AniList are only for comics. No novel's title is sent there.
+
+## The new shelf, own covers and speed (0.3.2)
+
+**The shelf**
+- **The wall behind the books is the front book's cover**, huge, in its own colour and printed in dots. It reaches up behind the clock like the comics do, and changes as you flick through. Dots because printed comics have them, so both sides feel like one app.
+- **Grey covers get a stronger colour**, the one there's most of on them, because the wall would be dull otherwise. A book you're caught up with has a grey wall, since colour always means there's something to read.
+- **The novels slide over the comics** with a slanted edge, like the gap between two panels. The header stays still, and only the blue marker moves.
+
+**How a book looks**
+- **Hold a book and tap "Change how it looks".** Every change shows on the shelf right away, and is kept when you close it.
+- **The cover:** the one it came with, your own picture, or plain cloth in a colour.
+- **The spine:** automatic, a colour, a strip of the cover, or your own picture, which you can drag and zoom. So a book can look like the one you have at home.
+- **The name on the spine** can be shorter or hidden. With your own picture it starts hidden, because a real spine has its name on it already.
+- **Comics can have your own picture too**, in the menu that used to say "Move the picture".
+- **"Restore defaults" always brings everything back.** The original cover is kept apart, so a source that changes its cover never overwrites yours.
+- **Your pictures are copied into Lumi**, smaller, and they're in backups. Deleting the photo changes nothing. Android only shows Lumi the pictures you pick.
+
+**Speed**
+- **The clock and Android's buttons come back at once** when you leave a chapter. They used to wait for the page to appear and then pushed all of it down.
+- **Nothing moves when they come or go**, because every page leaves room for them all the time.
+- **Going back is quicker than going in**, and the tabs at the bottom change without any effect.
+- **Lumi tells Android which of its own code to prepare** when it's installed. Otherwise it's slowest right after an update.
+
+**Reading**
+- **Long chapters don't jump any more.** Lumi keeps three chapters open. When it let go of the oldest one and that had more than about 100 parts, the list lost its place and landed near the end of the next chapter. Now it finds the exact line again, and only lets chapters go while nothing moves.
+
+**Reading notes**
+- **Lumi notes which chapter you read, when and for how long**, for a look back at the year later. Nothing shows them yet. They stay on the phone and in your backups.
+- **Only real reading counts:** at most three minutes for a spot where nothing moves, and nothing under five seconds. After half an hour away, the same chapter gets a new note.

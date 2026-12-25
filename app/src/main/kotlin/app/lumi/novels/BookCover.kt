@@ -1,5 +1,10 @@
 package app.lumi.novels
 
+import androidx.compose.ui.geometry.Size
+import app.lumi.data.CoverKind
+import app.lumi.data.SpineKind
+import app.lumi.ui.components.MovedArt
+import app.lumi.ui.components.ownCover
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,23 +41,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** Spines of books whose cover wasn't seen yet, or that have none. */
-private val CLOTH = listOf(0xFF2F4858, 0xFF7A3B3B, 0xFF3C5A3E, 0xFF5B4A7A, 0xFF8A6A2F, 0xFF27606B, 0xFF6B3F5C, 0xFF44505C).map(::Color)
+internal val CLOTH = listOf(0xFF2F4858, 0xFF7A3B3B, 0xFF3C5A3E, 0xFF5B4A7A, 0xFF8A6A2F, 0xFF27606B, 0xFF6B3F5C, 0xFF44505C).map(::Color)
 
 private fun clothOf(title: String) = CLOTH[Math.floorMod(title.hashCode(), CLOTH.size)]
 
-/** The colour of a novel's spine. */
-val Series.cloth: Color get() = spine?.let(::Color) ?: clothOf(title)
+/** The colour of a novel's spine: the user's, or the one there's most of on its cover. */
+val Series.cloth: Color
+    get() {
+        val look = look
+        return when {
+            look?.spine == SpineKind.Colour && look.colour != null -> Color(look.colour)
+            look?.cover == CoverKind.Own && look.pictureColour != null -> Color(look.pictureColour)
+            else -> coverCloth
+        }
+    }
+
+/** What a cover without a picture is made of. */
+val Series.coverCloth: Color get() = (look?.cloth?.takeIf { look.cover == CoverKind.Cloth } ?: spine)?.let(::Color) ?: clothOf(title)
 
 /** Black or white, whichever can be read on it. */
 val Color.words: Color get() = if (luminance() > .3f) Ink else Color.White
 
 /** The cover of a novel as it was printed. Without one, it's a plain book with its title on it. */
 @Composable
-fun BookArt(s: Series, modifier: Modifier = Modifier, drawn: Drawn = Drawn.Colour) {
+fun BookArt(s: Series, modifier: Modifier = Modifier, drawn: Drawn = Drawn.Colour, onSize: (Size) -> Unit = {}) {
     val parts = LocalContext.current.lumi
+    val own = s.ownCover()
+    var lost by remember(own) { mutableStateOf(false) }
+    val x = s.look?.x ?: .5f
+    val y = s.look?.y ?: .5f
+    if (own != null && !lost) return MovedArt(own, modifier, drawn, x, y, onSize = onSize, onFail = { lost = true })
     var failed by remember(s.coverUrl) { mutableStateOf(false) }
-    if (s.coverUrl == null || failed) return PlainCover(s.title, modifier, if (drawn == Drawn.Ink) null else s.cloth, s.author)
-    CoverArt(s.coverUrl, s.sourceId, modifier, drawn, .5f, .5f, onFail = { failed = true }, onImage = { image ->
+    if (s.coverUrl == null || failed || s.look?.cover == CoverKind.Cloth) return PlainCover(s.title, modifier, if (drawn == Drawn.Ink) null else s.coverCloth, s.author)
+    CoverArt(s.coverUrl, s.sourceId, modifier, drawn, x, y, onSize = onSize, onFail = { failed = true }, onImage = { image ->
         // Every spine gets its colour from its own cover, once.
         if (s.spine == null && s.id > 0) parts.scope.launch(Dispatchers.Default) {
             val colour = runCatching { spineOf(image) }.getOrNull() ?: return@launch
@@ -86,11 +107,13 @@ fun PlainCover(title: String, modifier: Modifier = Modifier, cloth: Color? = clo
 /** The colour there's most of on a cover. Bright ones count for more, because grey and black say little about a book. */
 internal fun spineOf(image: Image): Color? {
     // Pictures on screen live in the graphics chip, where their pixels can't be read.
-    val copy = image.toBitmap().copy(Bitmap.Config.ARGB_8888, false)
-    val small = Bitmap.createScaledBitmap(copy, 24, 36, true)
-    val pixels = IntArray(small.width * small.height)
-    small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
-    return spineOf(pixels)
+    return spineOf(sample(image.toBitmap().copy(Bitmap.Config.ARGB_8888, false)))
+}
+
+/** A few hundred pixels from all over a picture. */
+internal fun sample(picture: Bitmap): IntArray {
+    val small = Bitmap.createScaledBitmap(picture, 24, 36, true)
+    return IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
 }
 
 internal fun spineOf(pixels: IntArray): Color? {

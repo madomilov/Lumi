@@ -1,5 +1,6 @@
 package app.lumi.novels
 
+import app.lumi.reader.keepsPlace
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -134,12 +135,12 @@ private fun TextList(model: TextModel, strip: TextStrip, prefs: ReaderSettings, 
             section.startAt = null
         }
     }
-    LaunchedEffect(strip) { snapshotFlow { strip.section }.filterNotNull().collect(model::arrived) }
     Scrolling(model, strip, prefs, text.autoScrollSpeed)
 
     LazyColumn(
         Modifier.fillMaxSize().background(paper).onSizeChanged { strip.view = it }
             .readerTaps(model, strip, prefs)
+            .keepsPlace(strip)
             .graphicsLayer { alpha = if (model.sections.any { it.startAt != null }) 0f else 1f }
             .readerLight(prefs),
         state = strip.list,

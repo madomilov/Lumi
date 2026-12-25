@@ -93,7 +93,6 @@ class ReaderModel(parts: AppParts, chapterId: Long) : Reading<Section>(parts, ch
             val p = pages.getOrNull(i) ?: continue
             if (p.state.value == PageState.Waiting) section.scope.launch { p.load() }
         }
-        arrived(section)
     }
 
     /** Makes the tiny copies that the map still lacks. */

@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import app.lumi.ui.components.buttonRoom
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import app.lumi.ui.components.clockRoom
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -117,7 +117,7 @@ fun <S : OpenChapter> ReaderFrame(
         AnimatedVisibility(!model.controls, Modifier.align(Alignment.TopEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { Thread(strip) }
         AnimatedVisibility(
             model.controls && mapShown && section?.ready == true,
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().navigationBarsPadding().padding(top = 74.dp, bottom = 78.dp, end = 8.dp),
+            Modifier.align(Alignment.TopEnd).clockRoom().buttonRoom().padding(top = 74.dp, bottom = 78.dp, end = 8.dp),
             enter = slideInHorizontally(tween<IntOffset>(time, easing = LumiMotion.ease)) { it * 13 / 10 },
             exit = slideOutHorizontally(tween<IntOffset>(time, easing = LumiMotion.ease)) { it * 13 / 10 },
         ) { section?.takeIf { it.ready }?.let { map(it) } }
