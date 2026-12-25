@@ -30,7 +30,7 @@ android {
         release {
             // Plugins call into Lumi's libraries by name, so nothing may be renamed or left out.
             isMinifyEnabled = false
-            // The key on this PC. Before Lumi goes to friends it needs its own, kept somewhere safe.
+            // Only so that it can be built and tried anywhere. tools/release.sh signs what goes to phones with Lumi's own key.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
