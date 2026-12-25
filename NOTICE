@@ -1,0 +1,19 @@
+Lumi
+A personal reader for manhwa and manhua.
+
+This app includes code from Mihon (https://github.com/mihonapp/mihon), release v0.21.3,
+Copyright the Mihon and Tachiyomi contributors, under the Apache License 2.0.
+The license text is in licenses/Apache-2.0.txt.
+
+Taken from Mihon:
+- source-api/: the interface that source plugins are written against, and the networking they
+  call. Files in eu.kanade.tachiyomi, tachiyomi.core and mihon.core keep their original
+  packages because plugins look them up by name.
+- app/.../engine/PluginLoader.kt and PluginClassLoader.kt: based on Mihon's ExtensionLoader and
+  DelegateLastClassLoaderCompat.
+
+Changed by Lumi:
+- NetworkHelper, JavaScriptEngine and AppInfo are rewritten without Mihon's dependency injection.
+  Mihon's automatic Cloudflare solver is left out.
+- PluginLoader only loads plugins that the user added inside the app, and pins each plugin to the
+  key it was first signed with.

@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.iml
+*.apk
+*.jks
+*.keystore
+captures/
+.DS_Store
+
+# The five design prototypes and their votes stay on this PC only
+design-benchmark/

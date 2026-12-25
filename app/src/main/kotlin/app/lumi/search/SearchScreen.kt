@@ -1,0 +1,230 @@
+package app.lumi.search
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lumi.data.count
+import app.lumi.lumi
+import app.lumi.sources.rememberAddSource
+import app.lumi.ui.LocalShell
+import app.lumi.ui.Screen
+import app.lumi.ui.components.ButtonKind
+import app.lumi.ui.components.Chip
+import app.lumi.ui.components.CoverArt
+import app.lumi.ui.components.EmptyPage
+import app.lumi.ui.components.Icon
+import app.lumi.ui.components.IconButton
+import app.lumi.ui.components.Icons
+import app.lumi.ui.components.Notice
+import app.lumi.ui.components.PageTop
+import app.lumi.ui.components.Pencil
+import app.lumi.ui.components.SectionTitle
+import app.lumi.ui.components.SlantButton
+import app.lumi.ui.components.Txt
+import app.lumi.ui.components.tap
+import app.lumi.ui.theme.Lumi
+import app.lumi.ui.theme.LumiShape
+import app.lumi.ui.theme.LumiType
+import app.lumi.ui.theme.anek
+
+private val lens = Pencil(
+    376f, 200f,
+    bold = listOf("M4 8L372 4L370 194L6 197Z", "M170 36A52 52 0 1 0 170 140A52 52 0 1 0 170 36Z", "M208 126L262 178M213 121L268 172"),
+    light = listOf("M0 12L376 8M8 0L10 200", "M130 92Q170 104 212 88M168 36Q184 88 170 140"),
+)
+
+@Composable
+fun SearchScreen() {
+    val parts = LocalContext.current.lumi
+    val shell = LocalShell.current
+    val model = viewModel { SearchModel(parts) }
+    val entries by model.sources.collectAsStateWithLifecycle()
+    val recent by model.recent.collectAsStateWithLifecycle()
+    val addSource = rememberAddSource()
+    val all = entries ?: return
+    val on = all.filter { it.on }
+
+    if (on.isEmpty()) {
+        Column(Modifier.fillMaxSize()) {
+            PageTop("Search")
+            if (all.isEmpty()) {
+                EmptyPage(lens, "No sources to search", "Search looks through the sources you add. Add one to start.") {
+                    SlantButton("Add a source", addSource, icon = Icons.Plus)
+                }
+            } else {
+                EmptyPage(lens, "Every source is turned off", "Turn at least one on and its series show up here.") {
+                    SlantButton("Go to Sources", { shell.openTab(Screen.Sources) })
+                }
+            }
+        }
+        return
+    }
+
+    val searching = model.query.isNotBlank()
+    val shown = model.results.filter { model.only == null || it.source.id == model.only }
+    val found = shown.flatMap { it.found }
+    val busy = shown.filter { it.busy }
+    val failed = shown.filter { it.problem != null }
+    val open = { f: Found -> model.remember(); model.open(f) { shell.open(Screen.Series(it)) } }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 26.dp)) {
+        item { PageTop("Search") }
+        item { SearchField(model) }
+        if (on.size > 1) {
+            item {
+                Chips {
+                    Chip("All sources", { model.filter(null) }, selected = model.only == null)
+                    on.forEach { e ->
+                        val same = on.count { it.source.name == e.source.name } > 1
+                        Chip(if (same) "${e.source.name} (${e.source.lang})" else e.source.name, { model.filter(e.source.id) }, selected = model.only == e.source.id)
+                    }
+                }
+            }
+        }
+        if (!searching && recent.isNotEmpty()) {
+            item {
+                SectionTitle("Recent searches")
+                Chips { recent.forEach { r -> Chip(r.text, { model.search(r.text) }) } }
+            }
+        }
+        if (!searching) item { SectionTitle("New on your sources") }
+        if (busy.isNotEmpty() || (searching && found.isNotEmpty())) {
+            item {
+                val text = if (busy.isNotEmpty()) "${if (searching) "Searching" else "Asking"} ${busy.map { it.source.name }.distinct().joinToString(" and ")}" else count(found.size, "result")
+                Txt(text, Modifier.padding(horizontal = LumiShape.margin, vertical = 11.dp).semantics { liveRegion = LiveRegionMode.Polite }, anek(15f, 450), Lumi.colors.ink2)
+            }
+        }
+        items(failed, key = { "failed ${it.source.id}" }) { f ->
+            Notice("${f.source.name}: ${f.problem}", Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp), "Try again") { model.retry(f.source) }
+        }
+        if (searching) {
+            items(found, key = { it.key }) { ResultRow(it) { open(it) } }
+            if (busy.isEmpty() && found.isEmpty() && failed.isEmpty() && shown.isNotEmpty()) {
+                item {
+                    Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp)) {
+                        Txt("No match for “${model.query.trim()}”", Modifier.padding(top = 20.dp, bottom = 8.dp), LumiType.emptyTitle)
+                        Txt(
+                            "Searched ${shown.map { it.source.name }.distinct().joinToString()}. Try one word from the title, or the author.",
+                            Modifier.padding(bottom = 18.dp),
+                            color = Lumi.colors.ink2,
+                        )
+                        SlantButton("Browse your sources", { model.type("") }, kind = ButtonKind.Soft)
+                    }
+                }
+            }
+        } else {
+            items(found.chunked(2), key = { it.first().key }) { pair ->
+                Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { GridCard(it, Modifier.weight(1f)) { open(it) } }
+                    if (pair.size == 1) Box(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chips(content: @Composable () -> Unit) = Row(
+    Modifier.horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, bottom = 6.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) { content() }
+
+@Composable
+private fun SearchField(model: SearchModel) {
+    val c = Lumi.colors
+    val focus = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        Modifier.padding(start = 15.dp, end = 15.dp, top = 1.dp, bottom = 9.dp)
+            .background(if (focused) c.blue else Color.Transparent).padding(3.dp)
+            .background(c.paper).border(LumiShape.border, c.ink).height(54.dp).fillMaxWidth().padding(start = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Search)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (model.query.isEmpty()) Txt("Title, author or genre", style = anek(18f, 550), color = c.ink2, maxLines = 1)
+            BasicTextField(
+                model.query,
+                model::type,
+                Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "Search your sources" },
+                textStyle = anek(18f, 550).copy(color = c.ink),
+                cursorBrush = SolidColor(c.blueInk),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions { model.search(); focus.clearFocus() },
+            )
+        }
+        if (model.query.isNotEmpty()) IconButton(Icons.Close, "Clear search", { model.type("") })
+    }
+}
+
+@Composable
+private fun CoverFrame(found: Found, modifier: Modifier) = CoverArt(
+    found.series.thumbnail_url,
+    found.source.id,
+    modifier.border(LumiShape.border, if (Lumi.colors.night) Color.Transparent else Lumi.colors.ink),
+)
+
+@Composable
+private fun GridCard(found: Found, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.tap(onClick = onClick)) {
+        CoverFrame(found, Modifier.padding(bottom = 8.dp).fillMaxWidth().aspectRatio(182f / 252f))
+        Txt(found.title, style = anek(16f, 650, lineHeight = 1.22f), maxLines = 3)
+        Txt(found.source.name, Modifier.padding(top = 2.dp), LumiType.small, Lumi.colors.ink2, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ResultRow(found: Found, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().tap(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CoverFrame(found, Modifier.size(104.dp, 148.dp))
+        Column(Modifier.weight(1f)) {
+            Txt(found.title, Modifier.padding(top = 2.dp, bottom = 3.dp), anek(18f, 700, lineHeight = 1.2f), maxLines = 4)
+            val by = found.series.author?.trim()
+            if (!by.isNullOrEmpty()) Txt("By $by", style = LumiType.small, color = Lumi.colors.ink2, maxLines = 1)
+            Txt(found.source.name, style = LumiType.small, color = Lumi.colors.ink2, maxLines = 1)
+        }
+    }
+}

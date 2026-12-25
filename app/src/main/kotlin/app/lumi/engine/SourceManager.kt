@@ -1,0 +1,74 @@
+package app.lumi.engine
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import app.lumi.data.LumiSettings
+import eu.kanade.tachiyomi.source.Source
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.InputStream
+
+/** A source and whether it's switched on. */
+data class SourceEntry(val source: Source, val plugin: Plugin.Ready, val on: Boolean)
+
+/** Every plugin and source on the phone. */
+class SourceManager(
+    context: Context,
+    private val settings: DataStore<LumiSettings>,
+    private val scope: CoroutineScope,
+) {
+    private val loader = PluginLoader(context)
+    private val changes = Mutex()
+    private val _plugins = MutableStateFlow<List<Plugin>?>(null)
+
+    /** Null while they're still loading at start. */
+    val plugins: StateFlow<List<Plugin>?> = _plugins.asStateFlow()
+
+    val entries: StateFlow<List<SourceEntry>?> = combine(_plugins, settings.data) { plugins, s ->
+        plugins?.filterIsInstance<Plugin.Ready>()
+            ?.flatMap { p -> p.sources.map { SourceEntry(it, p, it.id !in s.sourcesOff) } }
+            ?.sortedBy { it.source.name.lowercase() }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    init {
+        scope.launch { changes.withLock { _plugins.value = loader.loadAll() } }
+    }
+
+    /** Waits until the plugins are loaded. Null if no plugin has this source, or it's switched off. */
+    suspend fun get(id: Long): Source? {
+        val loaded = plugins.filterNotNull().first()
+        if (id in settings.data.first().sourcesOff) return null
+        return loaded.filterIsInstance<Plugin.Ready>().firstNotNullOfOrNull { p -> p.sources.find { it.id == id } }
+    }
+
+    /** What the source is called, even when it's off. */
+    fun name(id: Long): String? = entries.value?.find { it.source.id == id }?.source?.name
+
+    suspend fun inspect(input: InputStream): PluginLoader.Candidate = loader.inspect(input)
+
+    suspend fun add(candidate: PluginLoader.Candidate): Plugin = changes.withLock {
+        val added = loader.add(candidate)
+        _plugins.value = (_plugins.value.orEmpty().filter { it.packageName != added.packageName } + added)
+            .sortedBy { it.name.lowercase() }
+        added
+    }
+
+    suspend fun remove(packageName: String) = changes.withLock {
+        loader.remove(packageName)
+        _plugins.value = _plugins.value?.filter { it.packageName != packageName }
+    }
+
+    suspend fun setOn(id: Long, on: Boolean) {
+        settings.updateData { it.copy(sourcesOff = if (on) it.sourcesOff - id else it.sourcesOff + id) }
+    }
+}

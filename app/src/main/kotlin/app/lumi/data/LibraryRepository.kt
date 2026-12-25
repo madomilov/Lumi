@@ -1,0 +1,186 @@
+package app.lumi.data
+
+import androidx.room.withTransaction
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+/** The source of a series was removed or switched off. */
+class SourceMissing : Exception("Its source isn't on this phone, or it's switched off.")
+
+/** Series and chapters: what's saved, and bringing in changes from sources. */
+class LibraryRepository(private val db: LumiDatabase, private val sourceOf: suspend (Long) -> Source?) {
+    private val seriesDao = db.series()
+    private val chapterDao = db.chapters()
+
+    fun library(): Flow<List<SeriesCard>> = seriesDao.library()
+    fun series(id: Long): Flow<Series?> = seriesDao.watch(id)
+    fun chapters(seriesId: Long): Flow<List<Chapter>> = chapterDao.watch(seriesId)
+    suspend fun chaptersOnce(seriesId: Long): List<Chapter> = chapterDao.of(seriesId)
+
+    /** Saves a search result so its page can open. Returns its id. Keeps what's already known about it. */
+    suspend fun open(source: Source, found: SManga): Long = db.withTransaction {
+        val known = seriesDao.get(source.id, found.url)
+        if (known != null) return@withTransaction known.id
+        val id = seriesDao.insert(
+            Series(sourceId = source.id, url = found.url, title = "").withDetails(found, first = true),
+        )
+        seriesDao.deleteLeftovers(keep = id)
+        id
+    }
+
+    /**
+     * Asks the source for the latest details and chapters.
+     *
+     * @return the chapters that weren't known before. Empty the first time a series is loaded.
+     */
+    suspend fun refresh(seriesId: Long): List<Chapter> = withContext(Dispatchers.IO) {
+        val series = seriesDao.get(seriesId) ?: return@withContext emptyList()
+        val source = sourceOf(series.sourceId) ?: throw SourceMissing()
+        val known = chapterDao.of(seriesId)
+        val update = source.getMangaUpdate(series.toSource(), known.map { it.toSource() }, fetchDetails = true, fetchChapters = true)
+        merge(seriesId, update.manga, update.chapters)
+    }
+
+    private suspend fun merge(seriesId: Long, details: SManga, found: List<SChapter>): List<Chapter> = db.withTransaction {
+        // Read again inside the transaction: the user may have read something while the source was answering.
+        val series = seriesDao.get(seriesId) ?: return@withTransaction emptyList()
+        val now = System.currentTimeMillis()
+        val old = chapterDao.of(seriesId)
+        seriesDao.update(series.withDetails(details, first = false).copy(checkedAt = now))
+        // A source that answers with nothing is far more often broken than empty, so nothing gets deleted.
+        if (found.isEmpty()) return@withTransaction emptyList()
+
+        val byUrl = old.associateBy { it.url }
+        val firstTime = old.isEmpty()
+        val latest = found.distinctBy { it.url }.asReversed().mapIndexed { i, c ->
+            val before = byUrl[c.url]
+            (before ?: Chapter(seriesId = seriesId, url = c.url, name = "", foundAt = now, fresh = !firstTime && series.inLibrary)).copy(
+                name = c.name.trim().ifEmpty { before?.name.orEmpty() },
+                number = c.chapter_number,
+                scanlator = c.scanlator,
+                uploadedAt = c.date_upload.takeIf { it > 0 } ?: before?.uploadedAt ?: 0,
+                position = i,
+                memo = c.memo.toString(),
+            )
+        }
+        val urls = latest.mapTo(HashSet()) { it.url }
+        // Some sites change a chapter's address. The new one takes over what was read and where.
+        val gone = old.filter { it.url !in urls }
+        val goneByNumber = gone.filter { it.number >= 0 }.associateBy { it.number }
+        val (known, new) = latest.partition { it.id != 0L }
+        val moved = new.map { c -> goneByNumber[c.number]?.let { c.takeOver(it) } ?: c }
+        chapterDao.update(known)
+        // Downloaded chapters stay when the source drops them. Reading them still works.
+        chapterDao.delete(gone.filter { it.download != DownloadState.Done }.map { it.id })
+        val ids = chapterDao.insert(moved)
+        if (firstTime) return@withTransaction emptyList()
+        moved.zip(ids) { c, id -> c.copy(id = id) }.filter { it.id > 0 && it.fresh }
+    }
+
+    private fun Chapter.takeOver(old: Chapter) = copy(
+        read = old.read, fresh = old.fresh, page = old.page, pageOffset = old.pageOffset,
+        progress = old.progress, readAt = old.readAt, foundAt = old.foundAt,
+    )
+
+    /**
+     * Adds a series to the library. [startAt] is the chapter the user is on: everything before it
+     * counts as read, and downloads start from there. Null means from the beginning.
+     */
+    suspend fun add(seriesId: Long, startAt: Chapter? = null) = db.withTransaction {
+        val series = seriesDao.get(seriesId) ?: return@withTransaction
+        val now = System.currentTimeMillis()
+        seriesDao.update(series.copy(inLibrary = true, addedAt = now, lastReadAt = maxOf(series.lastReadAt, now)))
+        if (startAt != null) {
+            chapterDao.markRead(chapterDao.of(seriesId).filter { it.position < startAt.position && !it.read }.map { it.id })
+        }
+    }
+
+    /** Takes it out of the library. What was read stays saved, so adding it again picks up where it was. */
+    suspend fun remove(seriesId: Long) = db.withTransaction {
+        val series = seriesDao.get(seriesId) ?: return@withTransaction
+        seriesDao.update(series.copy(inLibrary = false, pinned = false, addedAt = 0))
+    }
+
+    suspend fun setPinned(id: Long, on: Boolean) = seriesDao.setPinned(id, on)
+    suspend fun setAlerts(id: Long, on: Boolean) = seriesDao.setAlerts(id, on)
+    suspend fun setCrop(id: Long, x: Float?, y: Float?) = seriesDao.setCrop(id, x, y)
+
+    suspend fun savePlace(chapter: Chapter, page: Int, offset: Float, progress: Float) = db.withTransaction {
+        val now = System.currentTimeMillis()
+        chapterDao.setPlace(chapter.id, page, offset, progress, now)
+        seriesDao.setLastRead(chapter.seriesId, now)
+    }
+
+    suspend fun markRead(chapters: List<Chapter>) =
+        chapters.chunked(SQL_LIMIT).forEach { part -> chapterDao.markRead(part.map { it.id }) }
+
+    suspend fun markUnread(chapters: List<Chapter>) =
+        chapters.chunked(SQL_LIMIT).forEach { part -> chapterDao.markUnread(part.map { it.id }) }
+
+    private companion object {
+        /** SQLite on Android 10 takes at most 999 values in one statement. */
+        const val SQL_LIMIT = 900
+    }
+}
+
+/** The chapter that Continue opens: the first unread one. Null when caught up. */
+fun List<Chapter>.nextUp(): Chapter? {
+    // Someone who skipped ahead continues from there, not from the gap they left.
+    val last = indexOfLast { it.read || it.started }
+    val started = getOrNull(last)?.takeIf { it.started }
+    return started ?: drop(last + 1).firstOrNull { !it.read } ?: firstOrNull { !it.read }
+}
+
+/** "Chapter 12" as a short number, or null when the source doesn't give one. */
+val Chapter.numberText: String?
+    get() = when {
+        number < 0 -> null
+        number % 1f == 0f -> number.toInt().toString()
+        else -> number.toString()
+    }
+
+private fun parseMemo(text: String): JsonObject =
+    runCatching { Json.parseToJsonElement(text) as JsonObject }.getOrElse { JsonObject(emptyMap()) }
+
+fun Series.toSource(): SManga = SManga.create().also {
+    it.url = url
+    it.title = title
+    it.author = author
+    it.artist = artist
+    it.description = description
+    it.genre = genres
+    it.status = status
+    it.thumbnail_url = coverUrl
+    it.memo = parseMemo(memo)
+    it.initialized = checkedAt > 0
+}
+
+fun Chapter.toSource(): SChapter = SChapter.create().also {
+    it.url = url
+    it.name = name
+    it.chapter_number = number
+    it.scanlator = scanlator
+    it.date_upload = uploadedAt
+    it.memo = parseMemo(memo)
+}
+
+/** Sources often leave fields out, and even crash on reading a title that was never set. Keep what we had. */
+private fun Series.withDetails(m: SManga, first: Boolean): Series {
+    val name = runCatching { m.title }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+    return copy(
+        title = if (first) name ?: "Untitled" else name ?: title,
+        author = m.author?.trim()?.ifEmpty { null } ?: author,
+        artist = m.artist?.trim()?.ifEmpty { null } ?: artist,
+        description = m.description?.trim()?.ifEmpty { null } ?: description,
+        genres = m.genre?.trim()?.ifEmpty { null } ?: genres,
+        status = if (m.status != 0) m.status else status,
+        coverUrl = m.thumbnail_url?.trim()?.ifEmpty { null } ?: coverUrl,
+        memo = m.memo.toString(),
+    )
+}

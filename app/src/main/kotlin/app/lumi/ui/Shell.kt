@@ -1,0 +1,315 @@
+package app.lumi.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import app.lumi.library.LibraryScreen
+import app.lumi.reader.ReaderScreen
+import app.lumi.search.SearchScreen
+import app.lumi.series.SeriesScreen
+import app.lumi.sources.SourcesScreen
+import app.lumi.ui.components.Icon
+import app.lumi.ui.components.Icons
+import app.lumi.ui.components.LumiIcon
+import app.lumi.ui.components.Txt
+import app.lumi.ui.components.tap
+import app.lumi.ui.theme.Lumi
+import app.lumi.ui.theme.LumiMotion
+import app.lumi.ui.theme.LumiShape
+import app.lumi.ui.theme.LumiType
+import app.lumi.ui.theme.anek
+import kotlinx.coroutines.delay
+import kotlinx.serialization.Serializable
+
+/** Every place in the app. */
+sealed interface Screen {
+    @Serializable data object Library : Screen
+    @Serializable data object Search : Screen
+    @Serializable data object Sources : Screen
+    @Serializable data class Series(val id: Long) : Screen
+    @Serializable data class Reader(val chapterId: Long) : Screen
+}
+
+/** What any screen can ask of the app around it. Get it with [LocalShell]. */
+@Stable
+class Shell(private val nav: NavHostController?) {
+    internal var sheet by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null)
+    internal var toast by mutableStateOf<Toast?>(null)
+
+    internal class Toast(val text: String, val action: String?, val onAction: () -> Unit)
+
+    fun open(screen: Screen) {
+        hideSheet()
+        nav?.navigate(screen) { launchSingleTop = true }
+    }
+
+    /** Goes to one of the tabs and keeps each tab's place. */
+    fun openTab(screen: Screen) {
+        hideSheet()
+        nav?.navigate(screen) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun back() {
+        nav?.popBackStack()
+    }
+
+    /** Slides up a sheet. Content scrolls by itself and brings its own side padding of 18. */
+    fun showSheet(content: @Composable ColumnScope.() -> Unit) {
+        sheet = content
+    }
+
+    fun hideSheet() {
+        sheet = null
+    }
+
+    /** A short message at the bottom, with room for one action such as "Undo". */
+    fun say(text: String, action: String? = null, onAction: () -> Unit = {}) {
+        toast = Toast(text, action, onAction)
+    }
+}
+
+val LocalShell = staticCompositionLocalOf { Shell(null) }
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+private val LocalShared = compositionLocalOf<Pair<SharedTransitionScope, AnimatedVisibilityScope>?> { null }
+
+/** Put this on a cover, and it grows into the same series' cover on the next screen. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedCover(seriesId: Long): Modifier {
+    val (shared, visibility) = LocalShared.current ?: return this
+    if (Lumi.calm) return this
+    return with(shared) {
+        this@sharedCover.sharedElement(
+            rememberSharedContentState("cover-$seriesId"),
+            visibility,
+            boundsTransform = { _, _ -> tween(LumiMotion.COVER, easing = LumiMotion.ease) },
+        )
+    }
+}
+
+private class Tab(val screen: Screen, val name: String, val icon: LumiIcon)
+
+private val tabs = listOf(
+    Tab(Screen.Library, "Library", Icons.Library),
+    Tab(Screen.Search, "Search", Icons.Search),
+    Tab(Screen.Sources, "Sources", Icons.Source),
+)
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun LumiRoot(nav: NavHostController = rememberNavController()) {
+    val shell = remember(nav) { Shell(nav) }
+    val entry by nav.currentBackStackEntryAsState()
+    val tab = tabs.find { t -> entry?.destination?.hasRoute(t.screen::class) == true }
+
+    CompositionLocalProvider(LocalShell provides shell) {
+        Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) {
+            Column(Modifier.fillMaxSize()) {
+                SharedTransitionLayout(Modifier.weight(1f)) {
+                    val shared = this
+                    @Composable
+                    fun AnimatedVisibilityScope.Place(content: @Composable () -> Unit) =
+                        CompositionLocalProvider(LocalShared provides (shared to this), content = content)
+                    val time = if (Lumi.calm) 0 else 200
+                    NavHost(
+                        nav,
+                        Screen.Library,
+                        enterTransition = { fadeIn(tween(time)) },
+                        exitTransition = { fadeOut(tween(time)) },
+                    ) {
+                        composable<Screen.Library> { Place { LibraryScreen() } }
+                        composable<Screen.Search> { Place { SearchScreen() } }
+                        composable<Screen.Sources> { Place { SourcesScreen() } }
+                        composable<Screen.Series> { Place { SeriesScreen(it.toRoute<Screen.Series>().id) } }
+                        composable<Screen.Reader> { Place { ReaderScreen(it.toRoute<Screen.Reader>().chapterId) } }
+                    }
+                }
+                if (tab != null) TabBar(tab.screen, shell::openTab)
+            }
+            ToastHost(shell, Modifier.align(Alignment.BottomCenter).padding(bottom = if (tab != null) 68.dp else 0.dp))
+            SheetHost(shell)
+        }
+    }
+}
+
+@Composable
+private fun TabBar(current: Screen, onOpen: (Screen) -> Unit) {
+    val c = Lumi.colors
+    Column(Modifier.fillMaxWidth().background(c.paper).windowInsetsPadding(WindowInsets.navigationBars)) {
+        Box(Modifier.fillMaxWidth().height(LumiShape.border).background(c.ink))
+        Row(Modifier.fillMaxWidth().height(65.5.dp).selectableGroup()) {
+            tabs.forEach { t ->
+                val on = t.screen == current
+                val grow by animateFloatAsState(if (on) 1f else 0f, tween(if (Lumi.calm) 0 else LumiMotion.CONTROL, easing = LumiMotion.ease), label = "tab")
+                Column(
+                    Modifier.weight(1f).fillMaxSize()
+                        .selectable(on, role = Role.Tab, interactionSource = null, indication = null) { onOpen(t.screen) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                ) {
+                    Box(
+                        Modifier.size(58.dp, 30.dp).drawBehind {
+                            if (grow == 0f) return@drawBehind
+                            val lean = size.height / 2 * .249f
+                            val half = size.width / 2 * grow
+                            val mid = size.width / 2
+                            drawPath(
+                                Path().apply {
+                                    moveTo(mid - half + lean, 0f); lineTo(mid + half + lean, 0f)
+                                    lineTo(mid + half - lean, size.height); lineTo(mid - half - lean, size.height); close()
+                                },
+                                c.blue,
+                            )
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(t.icon, color = if (on) c.onBlue else c.ink2) }
+                    Txt(t.name, style = if (on) anek(13f, 750, lineHeight = 1.2f) else LumiType.tab, color = if (on) c.ink else c.ink2, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+private val SlantTop = GenericShape { size, _ ->
+    moveTo(0f, size.width * 24f / 412f)
+    lineTo(size.width, 0f)
+    lineTo(size.width, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+@Composable
+private fun SheetHost(shell: Shell) {
+    val c = Lumi.colors
+    val content = shell.sheet
+    // Keeps the last sheet around while it slides away.
+    var shown by remember { mutableStateOf(content) }
+    if (content != null) shown = content
+    BackHandler(content != null) { shell.hideSheet() }
+    val time = if (Lumi.calm) 0 else LumiMotion.SHEET
+
+    AnimatedVisibility(content != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+        Box(Modifier.fillMaxSize().background(Color(0x8C0A0812)).tap(label = "Close", role = null) { shell.hideSheet() })
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            content != null,
+            enter = slideInVertically(tween<IntOffset>(time, easing = LumiMotion.ease)) { it },
+            exit = slideOutVertically(tween<IntOffset>(time, easing = LumiMotion.ease)) { it },
+        ) {
+            Box(Modifier.imePadding()) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .86f)
+                        .clip(SlantTop).background(c.sheet).tap(role = null) {}.semantics { paneTitle = "Options" }
+                        .verticalScroll(rememberScrollState()).padding(top = 40.dp, bottom = 18.dp).navigationBarsPadding(),
+                    content = { shown?.invoke(this) },
+                )
+                Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+                    val w = LumiShape.border.toPx()
+                    drawLine(c.ink, Offset(0f, size.width * 24f / 412f + w / 2), Offset(size.width, w / 2), w)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToastHost(shell: Shell, modifier: Modifier) {
+    val c = Lumi.colors
+    val toast = shell.toast
+    var shown by remember { mutableStateOf(toast) }
+    if (toast != null) shown = toast
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            delay(if (toast.action != null) 6000 else 3500)
+            shell.toast = null
+        }
+    }
+    AnimatedVisibility(toast != null, modifier.navigationBarsPadding(), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+        Row(
+            Modifier.padding(14.dp).fillMaxWidth().background(c.ink).heightIn(min = 52.dp)
+                .padding(start = 17.dp, end = 8.dp, top = 7.dp, bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val s = shown ?: return@Row
+            Txt(s.text, Modifier.weight(1f), anek(15.5f, 550), c.onInk)
+            if (s.action != null) {
+                Box(
+                    Modifier.heightIn(min = 44.dp).tap { shell.toast = null; s.onAction() }.padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Txt(s.action, style = anek(15.5f, 750), color = if (c.night) Color(0xFF17607F) else c.blue) }
+            }
+        }
+    }
+}

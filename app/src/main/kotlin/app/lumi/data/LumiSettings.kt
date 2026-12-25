@@ -1,0 +1,75 @@
+package app.lumi.data
+
+import android.content.Context
+import androidx.datastore.core.CorruptionException
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.DataStoreFactory
+import androidx.datastore.core.Serializer
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.dataStoreFile
+import app.lumi.ui.theme.ThemeChoice
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.InputStream
+import java.io.OutputStream
+
+@Serializable
+data class LumiSettings(
+    val theme: ThemeChoice = ThemeChoice.MatchPhone,
+    val reader: ReaderSettings = ReaderSettings(),
+    /** The main switch. Each series has its own as well. */
+    val alerts: Boolean = true,
+    val checkEveryHours: Int = 6,
+    val downloadsPaused: Boolean = false,
+    val wifiOnly: Boolean = true,
+    val keepAhead: Int = 5,
+    val dailyBackup: Boolean = true,
+    /** The folder the user picked, as a content address. Null until they pick one. */
+    val backupFolder: String? = null,
+    val lastBackupAt: Long = 0,
+    /** Set when a backup failed, so Settings can say so. */
+    val backupProblem: String? = null,
+    /** Sources that are switched off, by id. */
+    val sourcesOff: Set<Long> = emptySet(),
+    /** Links the user added that list sources to pick from. */
+    val sourceLists: List<String> = emptyList(),
+)
+
+@Serializable
+data class ReaderSettings(
+    val background: ReaderBackground = ReaderBackground.White,
+    /** From .3 to 1. 1 means the phone's own brightness. */
+    val brightness: Float = 1f,
+    /** From 0 to 1. */
+    val warmth: Float = 0f,
+    /** Part of the screen's width, from .6 to 1. */
+    val stripWidth: Float = 1f,
+    /** In dp per second. */
+    val autoScrollSpeed: Float = 60f,
+    val flowIntoNext: Boolean = true,
+    val tapToMove: Boolean = false,
+    val keepScreenOn: Boolean = true,
+)
+
+@Serializable
+enum class ReaderBackground { White, Grey, Black }
+
+object LumiSettingsSerializer : Serializer<LumiSettings> {
+    private val json = Json { ignoreUnknownKeys = true }
+    override val defaultValue = LumiSettings()
+
+    override suspend fun readFrom(input: InputStream): LumiSettings = try {
+        json.decodeFromString(input.readBytes().decodeToString())
+    } catch (e: SerializationException) {
+        throw CorruptionException("Settings can't be read", e)
+    }
+
+    override suspend fun writeTo(t: LumiSettings, output: OutputStream) =
+        output.write(json.encodeToString(LumiSettings.serializer(), t).encodeToByteArray())
+}
+
+fun settingsStore(context: Context): DataStore<LumiSettings> = DataStoreFactory.create(
+    LumiSettingsSerializer,
+    corruptionHandler = ReplaceFileCorruptionHandler { LumiSettings() },
+) { context.dataStoreFile("settings.json") }

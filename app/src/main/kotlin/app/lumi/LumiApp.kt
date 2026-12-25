@@ -1,0 +1,60 @@
+package app.lumi
+
+import android.app.Application
+import android.content.Context
+import androidx.room.Room
+import app.lumi.data.LibraryRepository
+import app.lumi.data.LumiDatabase
+import app.lumi.data.PageStore
+import app.lumi.data.settingsStore
+import app.lumi.engine.PluginHost
+import app.lumi.engine.SourceImage
+import app.lumi.engine.SourceManager
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import coil3.util.DebugLogger
+import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+class LumiApp : Application(), SingletonImageLoader.Factory {
+    lateinit var parts: AppParts
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        parts = AppParts(this)
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
+        .components {
+            add(SourceImage.Key())
+            add(SourceImage.Factory(parts.network, parts.sources::get))
+            add(OkHttpNetworkFetcherFactory(callFactory = { parts.network.client }))
+        }
+        .crossfade(false)
+        .logger(if (BuildConfig.DEBUG) DebugLogger() else null)
+        .build()
+}
+
+/** Everything that lives as long as the app. */
+class AppParts(app: Application) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val network = NetworkHelper(app)
+
+    init {
+        PluginHost.start(app, network, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+    }
+
+    val settings = settingsStore(app)
+    val database = Room.databaseBuilder(app, LumiDatabase::class.java, "lumi.db").build()
+    val sources = SourceManager(app, settings, scope)
+    val library = LibraryRepository(database, sources::get)
+    val pages = PageStore(app, database, sources::get)
+}
+
+val Context.lumi: AppParts get() = (applicationContext as LumiApp).parts
