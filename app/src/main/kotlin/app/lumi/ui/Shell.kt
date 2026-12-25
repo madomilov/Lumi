@@ -98,8 +98,11 @@ sealed interface Screen {
 /** What any screen can ask of the app around it. Get it with [LocalShell]. */
 @Stable
 class Shell(private val nav: NavHostController?) {
-    internal var sheet by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null)
+    internal var sheet by mutableStateOf<Sheet?>(null)
     internal var toast by mutableStateOf<Toast?>(null)
+
+    /** [clear] keeps what's behind it visible. A sheet that isn't [scrolling] by itself brings its own list. */
+    internal class Sheet(val clear: Boolean, val scrolling: Boolean, val content: @Composable ColumnScope.() -> Unit)
 
     internal class Toast(val text: String, val action: String?, val onAction: () -> Unit)
 
@@ -118,13 +121,28 @@ class Shell(private val nav: NavHostController?) {
         }
     }
 
+    /** Opens a screen in place of the one on top. */
+    fun swap(screen: Screen) {
+        hideSheet()
+        nav?.navigate(screen) {
+            nav.currentDestination?.id?.let { popUpTo(it) { inclusive = true } }
+            launchSingleTop = true
+        }
+    }
+
+    /** Whether the screen below this one is the page of [seriesId]. */
+    fun comesFrom(seriesId: Long): Boolean {
+        val below = nav?.previousBackStackEntry ?: return false
+        return below.destination.hasRoute(Screen.Series::class) && below.toRoute<Screen.Series>().id == seriesId
+    }
+
     fun back() {
         nav?.popBackStack()
     }
 
     /** Slides up a sheet. Content scrolls by itself and brings its own side padding of 18. */
-    fun showSheet(content: @Composable ColumnScope.() -> Unit) {
-        sheet = content
+    fun showSheet(clear: Boolean = false, scrolling: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+        sheet = Sheet(clear, scrolling, content)
     }
 
     fun hideSheet() {
@@ -259,7 +277,7 @@ private fun SheetHost(shell: Shell) {
     val time = if (Lumi.calm) 0 else LumiMotion.SHEET
 
     AnimatedVisibility(content != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
-        Box(Modifier.fillMaxSize().background(Color(0x8C0A0812)).tap(label = "Close", role = null) { shell.hideSheet() })
+        Box(Modifier.fillMaxSize().background(if (shown?.clear == true) Color.Transparent else Color(0x8C0A0812)).tap(label = "Close", role = null) { shell.hideSheet() })
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(
@@ -271,8 +289,9 @@ private fun SheetHost(shell: Shell) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .86f)
                         .clip(SlantTop).background(c.sheet).tap(role = null) {}.semantics { paneTitle = "Options" }
-                        .verticalScroll(rememberScrollState()).padding(top = 40.dp, bottom = 18.dp).navigationBarsPadding(),
-                    content = { shown?.invoke(this) },
+                        .then(if (shown?.scrolling != false) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(top = 40.dp, bottom = 18.dp).navigationBarsPadding(),
+                    content = { shown?.content?.invoke(this) },
                 )
                 Canvas(Modifier.fillMaxWidth().height(1.dp)) {
                     val w = LumiShape.border.toPx()

@@ -21,7 +21,12 @@ android {
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            // Plugins call into Lumi's libraries by name, so nothing may be renamed or left out.
+            isMinifyEnabled = false
+            // The key on this PC. Before Lumi goes to friends it needs its own, kept somewhere safe.
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {

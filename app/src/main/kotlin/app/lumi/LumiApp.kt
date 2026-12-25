@@ -6,6 +6,7 @@ import androidx.room.Room
 import app.lumi.data.LibraryRepository
 import app.lumi.data.LumiDatabase
 import app.lumi.data.PageStore
+import app.lumi.data.ReaderPrefs
 import app.lumi.data.settingsStore
 import app.lumi.engine.PluginHost
 import app.lumi.engine.SourceImage
@@ -51,6 +52,7 @@ class AppParts(app: Application) {
     }
 
     val settings = settingsStore(app)
+    val reader = ReaderPrefs(settings, scope)
     val database = Room.databaseBuilder(app, LumiDatabase::class.java, "lumi.db").build()
     val sources = SourceManager(app, settings, scope)
     val library = LibraryRepository(database, sources::get)

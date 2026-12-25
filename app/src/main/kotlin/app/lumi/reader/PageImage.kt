@@ -23,17 +23,42 @@ class PageImage private constructor(val page: Int, private val file: File, val w
     private val lock = Mutex()
     private var decoder: BitmapRegionDecoder? = null
 
+    /** Some formats can't be read in parts. Then the whole page is read once and cut up. */
+    private var inParts = true
+
     val slices: Int = (height + SLICE - 1) / SLICE
 
     fun top(slice: Int): Int = (slice * SLICE).coerceAtMost(height)
 
-    /** Decodes one slice. Null if that part of the file is damaged. */
-    suspend fun decode(slice: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+    private fun area(slice: Int) = Rect(0, top(slice), width, top(slice + 1))
+
+    /**
+     * Reads one slice, or more when that costs nothing extra. Empty if the file is damaged. The
+     * pictures go straight to graphics memory, so drawing one for the first time doesn't hold up a frame.
+     */
+    suspend fun decode(slice: Int): Map<Int, ImageBitmap> = withContext(Dispatchers.IO) {
         lock.withLock {
-            val d = decoder ?: open(file).also { decoder = it }
-            val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-            d.decodeRegion(Rect(0, top(slice), width, top(slice + 1)), options)?.asImageBitmap()
+            if (inParts) {
+                val part = runCatching {
+                    val d = decoder ?: open(file).also { decoder = it }
+                    d.decodeRegion(area(slice), graphics()) ?: d.decodeRegion(area(slice), BitmapFactory.Options())
+                }.getOrNull()
+                if (part != null) return@withLock mapOf(slice to part.asImageBitmap())
+                inParts = false
+            }
+            val whole = BitmapFactory.decodeFile(file.path) ?: return@withLock emptyMap()
+            (0 until slices).associateWith { i ->
+                val a = area(i)
+                val piece = Bitmap.createBitmap(whole, 0, a.top, a.width(), a.height())
+                (piece.copy(Bitmap.Config.HARDWARE, false) ?: piece).asImageBitmap()
+            }
         }
+    }
+
+    /** A small copy of the whole page, about [width] pixels wide. */
+    suspend fun thumb(width: Int): ImageBitmap? = withContext(small) {
+        val options = graphics().apply { while (this@PageImage.width / (inSampleSize * 2) >= width) inSampleSize *= 2 }
+        BitmapFactory.decodeFile(file.path, options)?.asImageBitmap()
     }
 
     suspend fun close() = lock.withLock {
@@ -43,12 +68,18 @@ class PageImage private constructor(val page: Int, private val file: File, val w
 
     companion object {
         const val SLICE = 1024
+        private val small = Dispatchers.IO.limitedParallelism(1)
+
+        private fun graphics() = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.HARDWARE
+            inSampleSize = 1
+        }
 
         /** @throws IOException if the file isn't an image Android can read. */
         suspend fun read(page: Int, file: File): PageImage = withContext(Dispatchers.IO) {
             val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, size)
-            if (size.outWidth <= 0 || size.outHeight <= 0) throw IOException("This page isn't an image Lumi can open.")
+            if (size.outWidth <= 0 || size.outHeight <= 0) throw IOException("It isn't an image that Lumi can open.")
             PageImage(page, file, size.outWidth, size.outHeight)
         }
 
@@ -69,8 +100,12 @@ class SliceCache(maxBytes: Int) {
 
     fun get(image: PageImage, slice: Int): ImageBitmap? = slices.get(key(image, slice))
 
-    suspend fun load(image: PageImage, slice: Int): ImageBitmap? =
-        get(image, slice) ?: image.decode(slice)?.also { slices.put(key(image, slice), it) }
+    suspend fun load(image: PageImage, slice: Int): ImageBitmap? {
+        get(image, slice)?.let { return it }
+        val read = image.decode(slice)
+        read.forEach { (i, bitmap) -> slices.put(key(image, i), bitmap) }
+        return read[slice]
+    }
 
     fun clear() = slices.evictAll()
 

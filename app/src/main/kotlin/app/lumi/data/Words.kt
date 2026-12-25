@@ -33,3 +33,23 @@ val Chapter.title: String
 
 /** For buttons: "chapter 56", or its name when it has no number. */
 val Chapter.short: String get() = numberText?.let { "chapter $it" } ?: name
+
+/**
+ * How many days usually pass between new chapters, going by the last ones. Null when the source gives
+ * no useful dates, or when there are too few to tell.
+ */
+fun List<Chapter>.daysBetween(): Int? {
+    val days = mapNotNull { c -> c.uploadedAt.takeIf { it > 0 }?.let { it / DAY } }.distinct().sortedDescending().take(9)
+    if (days.size < 4) return null
+    val gaps = days.zipWithNext { a, b -> a - b }.sorted()
+    return gaps[gaps.size / 2].toInt().takeIf { it in 1..90 }
+}
+
+/** "New chapter about every 7 days", or null when there's no telling. */
+fun List<Chapter>.rhythm(): String? = when (val n = daysBetween()) {
+    null -> null
+    1 -> "New chapter about every day"
+    else -> "New chapter about every $n days"
+}
+
+private const val DAY = 24 * 3_600_000L

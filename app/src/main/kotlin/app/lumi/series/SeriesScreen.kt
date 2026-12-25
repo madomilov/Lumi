@@ -47,6 +47,7 @@ import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
 import app.lumi.ui.components.BoxButton
 import app.lumi.ui.components.ButtonKind
+import app.lumi.ui.components.ChapterNumber
 import app.lumi.ui.components.CoverArt
 import app.lumi.ui.components.CoverTitle
 import app.lumi.ui.components.Hairline
@@ -195,11 +196,7 @@ private fun ChapterRow(chapter: Chapter, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val number = chapter.numberText.orEmpty()
-        // Long numbers such as 1234.5 get smaller instead of pushing the title away.
-        val size = if (number.length <= 4) 25f else 100f / number.length
-        val style = if (chapter.read) anek(size, 450, 85f, 1f) else anek(size, 800, 85f, 1f)
-        Txt(number, Modifier.width(52.dp).padding(top = 4.dp), style.copy(fontFeatureSettings = "tnum"), color, maxLines = 1, align = TextAlign.End)
+        ChapterNumber(chapter, color)
         Column(Modifier.weight(1f)) {
             Txt(chapter.title, style = if (chapter.read) anek(17f, 450, lineHeight = 1.25f) else LumiType.row, color = color, maxLines = 2)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {

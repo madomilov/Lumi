@@ -48,6 +48,11 @@ class ChapterPage internal constructor(
             }
         }
     }
+
+    /** The file is there, but it can't be shown. The next [load] fetches it again. */
+    fun broken(e: IOException) {
+        _state.value = PageState.Failed(friendlyMessage(e))
+    }
 }
 
 class ChapterPages(val chapter: Chapter, val pages: List<ChapterPage>, val onPhone: Boolean)

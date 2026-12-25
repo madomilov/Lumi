@@ -63,7 +63,8 @@ class TestSite(private val prefix: String, private val series: List<TestSeries>,
 
     private fun html(body: String) = "text/html; charset=utf-8" to "<html><body>$body</body></html>".toByteArray()
     private fun cover(s: TestSeries) = "https://$HOST/cover/${s.id}.png"
-    private fun pages(s: TestSeries, n: String) = 5 + (s.id * 7 + n.hashCode()).mod(5)
+    /** Chapter 5 of Rust is as long as the longest real ones. Chapter 3 has one very tall page. */
+    private fun pages(s: TestSeries, n: String) = if (s.title == "Rust" && n == "5") 80 else 5 + (s.id * 7 + n.hashCode()).mod(5)
 
     /** Every tenth chapter has an extra one after it, like 10.5. */
     private fun numbers(s: TestSeries) = (1..s.chapters).flatMap { if (it % 10 == 0) listOf("$it", "$it.5") else listOf("$it") }

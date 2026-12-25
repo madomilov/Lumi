@@ -111,9 +111,11 @@ fun SlantButton(
     compact: Boolean = false,
     enabled: Boolean = true,
     iconModifier: Modifier = Modifier,
+    /** Background and text, where the page has its own colours. */
+    colours: Pair<Color, Color>? = null,
 ) {
     val c = Lumi.colors
-    val (back, front) = when (kind) {
+    val (back, front) = colours ?: when (kind) {
         ButtonKind.Ink -> c.ink to c.onInk
         ButtonKind.Soft -> c.wash to c.ink
         ButtonKind.White -> Color.White to Ink

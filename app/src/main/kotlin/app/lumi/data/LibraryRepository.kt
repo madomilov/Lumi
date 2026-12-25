@@ -117,8 +117,16 @@ class LibraryRepository(private val db: LumiDatabase, private val sourceOf: susp
         seriesDao.setLastRead(chapter.seriesId, now)
     }
 
-    suspend fun markRead(chapters: List<Chapter>) =
-        chapters.chunked(SQL_LIMIT).forEach { part -> chapterDao.markRead(part.map { it.id }) }
+    /** Also marks other versions of the same chapter, which some sources list one after the other. */
+    suspend fun markRead(chapters: List<Chapter>) = chapters.groupBy { it.seriesId }.forEach { (series, some) ->
+        val ids = some.mapTo(HashSet()) { it.id }
+        val numbers = some.mapNotNullTo(HashSet()) { c -> c.number.takeIf { it >= 0 } }
+        chapterDao.of(series).filter { it.id in ids || it.number in numbers }.map { it.id }
+            .chunked(SQL_LIMIT).forEach { chapterDao.markRead(it) }
+    }
+
+    /** Moves a series to the front, because it was just opened. */
+    suspend fun touch(seriesId: Long) = seriesDao.setLastRead(seriesId, System.currentTimeMillis())
 
     suspend fun markUnread(chapters: List<Chapter>) =
         chapters.chunked(SQL_LIMIT).forEach { part -> chapterDao.markUnread(part.map { it.id }) }
@@ -136,6 +144,12 @@ fun List<Chapter>.nextUp(): Chapter? {
     val started = getOrNull(last)?.takeIf { it.started }
     return started ?: drop(last + 1).firstOrNull { !it.read } ?: firstOrNull { !it.read }
 }
+
+/** The next chapter to read. Skips other versions of the same one. */
+fun List<Chapter>.after(chapter: Chapter): Chapter? = drop(indexOfFirst { it.id == chapter.id } + 1).firstOrNull { !it.sameAs(chapter) }
+fun List<Chapter>.before(chapter: Chapter): Chapter? = take(indexOfFirst { it.id == chapter.id }.coerceAtLeast(0)).lastOrNull { !it.sameAs(chapter) }
+
+private fun Chapter.sameAs(other: Chapter) = number >= 0 && number == other.number
 
 /** "Chapter 12" as a short number, or null when the source doesn't give one. */
 val Chapter.numberText: String?
