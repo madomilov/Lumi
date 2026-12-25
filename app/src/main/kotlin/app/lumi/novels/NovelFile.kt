@@ -53,7 +53,8 @@ class NovelHeader(val about: NovelScript.About, /** The list it came from. Only 
 
         /** LNReader's lists name languages in words, some in English and some in their own language. */
         fun languageCode(words: String): String {
-            val first = words.split(',', '،').first().trim().lowercase()
+            // Some start with an invisible mark for the writing direction.
+            val first = words.filter { it != '\u200e' && it != '\u200f' }.split(',', '،').first().trim().lowercase()
             if (first.isEmpty() || first == "multi") return "all"
             return Locale.getISOLanguages().firstOrNull { code ->
                 val locale = Locale.forLanguageTag(code)

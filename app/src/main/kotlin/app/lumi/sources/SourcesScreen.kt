@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lumi.AppParts
+import app.lumi.data.LumiSettings
 import app.lumi.data.count
 import app.lumi.engine.Plugin
 import app.lumi.engine.PluginUpdate
@@ -84,7 +85,7 @@ fun SourcesScreen() {
     val list = entries ?: return
     val broken = all.filterIsInstance<Plugin.Broken>()
     val updates by parts.lists.updates.collectAsStateWithLifecycle()
-    val lists by remember { parts.settings.data.map { it.sourceLists } }.collectAsStateWithLifecycle(emptyList())
+    val lists by remember { parts.settings.data.map(::listsOf) }.collectAsStateWithLifecycle(emptyList())
     val used by remember { parts.library.countBySource() }.collectAsStateWithLifecycle(emptyMap())
     LaunchedEffect(Unit) { parts.lists.check() }
 
@@ -96,6 +97,7 @@ fun SourcesScreen() {
             EmptyPage(plug, "Lumi can't read anything yet", "A source is a small extension that tells Lumi where to look. You choose which ones to add, and they stay on this phone.") {
                 SlantButton("Add a source", add, icon = Icons.Plus)
             }
+            YourLists(lists)
             OwnBooks(used[Books.ID] ?: 0)
             Spacer(Modifier.height(28.dp))
             return@Column
@@ -140,20 +142,29 @@ fun SourcesScreen() {
             Row2(plugin.name, plugin.problem.message, onClick = { shell.sourceSheet(parts, plugin, updates[plugin.packageName]) })
         }
         OwnBooks(used[Books.ID] ?: 0)
-        if (lists.isNotEmpty()) {
-            SectionTitle("Your lists")
-            lists.forEach { link ->
-                Row2(SourceListReader.hostOf(link), "Pick more sources", onClick = { shell.open(Screen.Pick(link)) }) {
-                    IconButton(Icons.Trash, "Remove this list", {
-                        parts.scope.launch {
-                            parts.lists.forget(link)
-                            shell.say("List removed. Its sources stay, but won't get updates.")
-                        }
-                    }, color = Lumi.colors.ink2)
-                }
-            }
-        }
+        YourLists(lists)
         Spacer(Modifier.height(28.dp))
+    }
+}
+
+/** The lists the user opened before, each link with its name. */
+internal fun listsOf(s: LumiSettings): List<Pair<String, String>> = s.sourceLists.map { it to (s.sourceListNames[it] ?: SourceListReader.hostOf(it)) }
+
+@Composable
+private fun YourLists(lists: List<Pair<String, String>>) {
+    val parts = LocalContext.current.lumi
+    val shell = LocalShell.current
+    if (lists.isEmpty()) return
+    SectionTitle("Your lists")
+    lists.forEach { (link, name) ->
+        Row2(name, "Pick more sources", onClick = { shell.open(Screen.Pick(link)) }) {
+            IconButton(Icons.Trash, "Remove this list", {
+                parts.scope.launch {
+                    parts.lists.forget(link)
+                    shell.say("List removed. Its sources stay, but won't get updates.")
+                }
+            }, color = Lumi.colors.ink2)
+        }
     }
 }
 

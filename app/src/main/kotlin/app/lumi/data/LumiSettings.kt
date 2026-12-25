@@ -54,6 +54,8 @@ data class LumiSettings(
     val sourcesOff: Set<Long> = emptySet(),
     /** Links the user added that list sources to pick from. */
     val sourceLists: List<String> = emptyList(),
+    /** What those lists call themselves, by link. */
+    val sourceListNames: Map<String, String> = emptyMap(),
     /** What the user chose in a source's own settings. The plugin reads its own copy, and this one is for backups. */
     val sourceSettings: Choices = emptyMap(),
     /** The newest version of Lumi that the user was told about. */

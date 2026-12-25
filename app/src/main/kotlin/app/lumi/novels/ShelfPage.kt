@@ -101,7 +101,7 @@ fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, header: @Composable 
     val shell = LocalShell.current
     val act = remember(shell) { SeriesActions(parts, shell) }
     val addBook = rememberAddBook()
-    val next by model.next.collectAsStateWithLifecycle()
+    val next by model.novelInFront.next.collectAsStateWithLifecycle()
     val hours by remember { parts.settings.data.map { it.checkEveryHours } }.collectAsStateWithLifecycle(6)
     val books = remember(cards) { cards.onShelf() }
     val sorted = remember(cards) { cards.sortedWith(compareBy(Collator.getInstance()) { it.series.title.replace(Regex("^(The|An?) "), "") }) }
@@ -118,7 +118,7 @@ fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, header: @Composable 
     val front by remember(at, books) { derivedStateOf { at.value.roundToInt().coerceIn(0, books.lastIndex) } }
     LaunchedEffect(order, front) {
         chosen = order[front]
-        model.showOnTop(order[front])
+        model.novelInFront.show(order[front])
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {

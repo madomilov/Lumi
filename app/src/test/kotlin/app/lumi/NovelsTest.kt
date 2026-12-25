@@ -94,4 +94,11 @@ class NovelsTest {
         assertEquals(listOf("Long Shelf", "1.6.2", listOf("en"), true, true), listOf(one.name, one.versionName, one.languages, one.novels, one.works))
         assertEquals("https://raw.githubusercontent.com/somebody/novels/main/plugins/english/shelf.js", one.file)
     }
+
+    @Test fun fileNamesWithBrackets() = runBlocking {
+        val text = """[{"id":"a","name":"A","site":"https://a.example/","lang":"\u200eالعربية","version":"1.0.0","url":"https://files.example/v1/A[theme].js"}]"""
+        val one = SourceListReader { error("nothing else to fetch") }.read("https://files.example/plugins.min.json", text.toByteArray()).plugins.single()
+        assertEquals("https://files.example/v1/A[theme].js", one.file)
+        assertEquals(listOf("ar"), one.languages)
+    }
 }

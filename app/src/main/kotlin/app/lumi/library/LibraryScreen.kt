@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -30,6 +32,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +68,8 @@ import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
 import app.lumi.updates.words
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** The first comic page, before anything is drawn on it. */
@@ -92,17 +97,30 @@ fun LibraryScreen() {
     val novels by model.novels.collectAsStateWithLifecycle()
     val cards by model.cards.collectAsStateWithLifecycle()
     val books by model.books.collectAsStateWithLifecycle()
-    if (novels ?: return) return ShelfPage(model, books ?: return) { Header(novels = true) }
-    val all = cards ?: return
-    if (all.isEmpty()) Blank() else Page(model, all)
+    val side = if (novels ?: return) 1 else 0
+    val pager = remember { PagerState(side) { 2 } }
+    val calm = Lumi.calm
+    // The switch and adding something change the setting, and the page follows. After a swipe it's the other way round.
+    LaunchedEffect(side) {
+        if (pager.currentPage != side) if (calm) pager.scrollToPage(side) else pager.animateScrollToPage(side)
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.currentPage.takeIf { !pager.isScrollInProgress } }.drop(1).filterNotNull().collect(model::turnTo)
+    }
+    HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page ->
+        Box(Modifier.fillMaxSize()) {
+            if (page == 1) books?.let { ShelfPage(model, it) { Header(novels = true) } }
+            else cards?.let { all -> if (all.isEmpty()) Blank() else Page(model, all) { pager.currentPage == 0 } }
+        }
+    }
 }
 
 @Composable
-private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
+private fun Page(model: LibraryModel, cards: List<SeriesCard>, inFront: () -> Boolean) {
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
     val act = remember(shell) { SeriesActions(parts, shell) }
-    val next by model.next.collectAsStateWithLifecycle()
+    val next by model.comicInFront.next.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
 
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
@@ -110,7 +128,7 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
         val height = maxHeight.value
         val page = remember(cards, width, height) { layOutLibrary(cards, width, height, { it.unread }, { it.fresh }, { it.begun }) }
         val hero = page.lit.firstOrNull()?.panels?.first()?.item
-        LaunchedEffect(hero?.series?.id) { model.showOnTop(hero?.series?.id) }
+        LaunchedEffect(hero?.series?.id) { model.comicInFront.show(hero?.series?.id) }
         // Everything is read, so suggestions get the space at the top.
         val now by model.ideas.collectAsStateWithLifecycle()
         val found = now?.ideas.orEmpty().take(Ideas.SHOWN)
@@ -177,7 +195,7 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
             val up = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else Int.MAX_VALUE / 2
             layout(content.width, content.height) { if (up < 2 * content.height) content.place(0, -up) }
         })
-        StatusStrip { art && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 380 * list.density() }
+        StatusStrip { inFront() && art && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 380 * list.density() }
     }
 }
 

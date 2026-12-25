@@ -11,6 +11,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
 
@@ -43,7 +44,7 @@ data class SourceList(
 )
 
 /** The link isn't a list Lumi can read. */
-class NotAList(message: String = "There's no source at that link.") : Exception(message)
+class NotAList(message: String = "There's no source at that link.", cause: Throwable? = null) : Exception(message, cause)
 
 /**
  * Reads the list formats of Mihon v0.21.3: the old one, spread over two files, and the new one, as JSON or Protobuf,
@@ -83,7 +84,7 @@ class SourceListReader(private val fetch: suspend (String) -> ByteArray) {
             }
         } catch (e: IllegalArgumentException) {
             // Everything that goes wrong while reading a format, and links that aren't links.
-            throw NotAList()
+            throw NotAList(cause = e)
         }
     }
 
@@ -136,7 +137,8 @@ class SourceListReader(private val fetch: suspend (String) -> ByteArray) {
         if (size > 2 && this[0] == 0x1f.toByte() && this[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(this)).readBytes() else this
 
     private fun ByteArray.text() = decodeToString().removePrefix("\uFEFF").trim()
-    private fun resolve(link: String, url: String) = java.net.URI(link).resolve(url).toString()
+    /** Not with java.net.URI: it refuses file names like "Name[theme].js", which LNReader's own list is full of. */
+    private fun resolve(link: String, url: String) = link.toHttpUrl().resolve(url)?.toString() ?: throw NotAList()
     private fun String?.asKey() = this?.filter { it.isLetterOrDigit() }?.lowercase()?.takeIf { it.length == 64 }
 
     companion object {

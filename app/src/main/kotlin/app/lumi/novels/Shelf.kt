@@ -6,8 +6,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -118,6 +120,11 @@ internal class ShelfPlaces(sizes: List<BookSize>, at: Float, room: Float) {
     }
 }
 
+/** Whose the current swipe is. Null until it moves. */
+private class Swipe {
+    var toComics: Boolean? = null
+}
+
 /** The novels as books on a shelf. The one in front shows its cover, and the others their spines. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -136,7 +143,22 @@ internal fun Shelf(
         val to = i.roundToInt().toFloat().coerceIn(0f, last)
         if (calm) at.snapTo(to) else at.animateTo(to, spring(dampingRatio = .93f, stiffness = 210f))
     }
-    val drag = rememberDraggableState { by -> scope.launch { at.snapTo((at.value - by / density / STEP).coerceIn(0f, last)) } }
+    // With the first book in front, a swipe back is for the comics. One that starts further along stops at the first book.
+    val swipe = remember(at) { Swipe() }
+    val drag = rememberScrollableState { by ->
+        if (swipe.toComics == null) swipe.toComics = by > 0 && at.value < .05f
+        if (swipe.toComics == true) 0f
+        else by.also { scope.launch { at.snapTo((at.value - by / density / STEP).coerceIn(0f, last)) } }
+    }
+    val settle = object : FlingBehavior {
+        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+            val passOn = swipe.toComics == true
+            swipe.toComics = null
+            if (passOn) return initialVelocity
+            goTo(at.value - initialVelocity / density / 1000f * 1.4f)
+            return 0f
+        }
+    }
 
     Layout(
         contents = listOf(
@@ -166,7 +188,7 @@ internal fun Shelf(
             },
         ),
         modifier = modifier.fillMaxWidth().height((height + BUBBLE_ROOM).dp).clipToBounds()
-            .draggable(drag, Orientation.Horizontal, onDragStopped = { speed -> goTo(at.value - speed / density / 1000f * 1.4f) }),
+            .scrollable(drag, Orientation.Horizontal, overscrollEffect = null, flingBehavior = settle),
     ) { (books, slot, bubbles), limits ->
         val places = ShelfPlaces(sizes, at.value.coerceIn(0f, last), width)
         val tall = limits.maxHeight

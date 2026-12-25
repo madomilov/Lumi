@@ -5,9 +5,12 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import app.lumi.ui.theme.anek
 import app.lumi.ui.components.OpenFileIn
 import app.lumi.ui.components.tap
+import app.lumi.ui.components.Icon
 import app.lumi.ui.components.Icons
+import app.lumi.ui.components.Row2
 import app.lumi.ui.Shell
 import app.lumi.ui.Screen
+import app.lumi.engine.SourceListReader
 import app.lumi.engine.SourceLists
 import app.lumi.engine.PluginLoader
 import app.lumi.engine.Linked
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,6 +66,8 @@ import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -103,6 +109,7 @@ private fun ColumnScope.LinkSheet(onFile: () -> Unit) {
     var link by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    val lists by remember { parts.settings.data.map(::listsOf) }.collectAsStateWithLifecycle(emptyList())
     val side = Modifier.padding(horizontal = LumiShape.margin)
 
     fun check() {
@@ -119,6 +126,7 @@ private fun ColumnScope.LinkSheet(onFile: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                e.cause?.let { Log.w("LumiPlugins", "Can't read that list", it) }
                 problem = if (e is HttpException) "There's nothing at that link (${e.code})." else friendlyMessage(e)
             } finally {
                 busy = false
@@ -155,6 +163,10 @@ private fun ColumnScope.LinkSheet(onFile: () -> Unit) {
     Row(side.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SlantButton("Use a file", { shell.hideSheet(); onFile() }, Modifier.weight(1f), icon = Icons.Folder, kind = ButtonKind.Soft)
         SlantButton(if (busy) "Checking" else "Check link", ::check, Modifier.weight(1f), enabled = !busy)
+    }
+    if (lists.isNotEmpty()) {
+        Txt("Your lists", side.padding(top = 14.dp).semantics { heading() }, LumiType.section)
+        lists.forEach { (saved, name) -> Row2(name, SourceListReader.hostOf(saved), onClick = { shell.open(Screen.Pick(saved)) }) { Icon(Icons.Next) } }
     }
 }
 

@@ -29,10 +29,10 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 ## Step 4: sources and search
 
 - **Three list formats** work: the old one (`index.min.json`), and the new one as JSON or as zipped Protobuf. They're Mihon's, so any list made for Mihon should open. A direct link to a single source file works too.
-- **No source or link is built in.** You paste a link once. Lumi keeps it after you add something from it, and it's in your backup.
+- **No source or link is built in.** You paste a link once. Lumi keeps it as soon as the list opens, and it's in your backup.
 - **Only https links** can add sources, because a source runs inside Lumi. Once added, a source may still read a site that only has http, because some sites do.
 - **What a list promises has to match what arrives:** the file's name and signature are checked before anything in it runs.
-- **Lumi remembers a list** after you add something from it, and looks there for updates when you open Sources, once an hour at most. Updates wait for your tap.
+- **Lumi remembers a list** as soon as it opens, even if you add nothing (since 0.3.1; before, only after adding something). Lists stand under "Your lists" on the Sources page, also when there are no sources yet, and in the Add window. They show the name the list gives itself. Lumi looks there for updates when you open Sources, once an hour at most. Updates wait for your tap.
 - **When a site wants to check that you're a person,** Lumi opens the site inside the app and you pass the check yourself. Lumi never solves these on its own.
 - **The same series on several sources** is one search result, matched by exact title.
 - **Two or more failing sources** share one line above the results, with a "Show" link.
@@ -121,6 +121,8 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 
 **The library**
 - **Comics and Novels** are two sides of the Library and of Downloads. Lumi remembers which one was open. Search looks through both, and says "Novel on" where it is one, because many comics share their name with the novel they were made from. Those never count as the same.
+- **Swiping sideways changes between comics and novels** from anywhere on the page (since 0.3.1), and each side stays where you scrolled to. The buttons still work. On the shelf itself a swipe moves the books, and with the first book in front, a swipe back goes to the comics. One that starts further along stops at the first book, so flicking through the shelf never leaves it by accident.
+- **File names in lists can have any characters.** LNReader's own list has names like `Name[theme].js`, and 0.3.0 refused the whole list because of them.
 - **What you're reading stands in front** on the shelf, then novels with new chapters, then the rest. Ones you're caught up with stand at the end, in ink.
 - **A spine** is as thick as the novel is long, and takes its colour from the cover.
 - **While you swipe**, books move in a straight line. In the clickable version a closing book drifted away and came back.

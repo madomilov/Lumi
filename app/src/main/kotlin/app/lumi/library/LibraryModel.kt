@@ -29,12 +29,27 @@ class LibraryModel(private val parts: AppParts) : ViewModel() {
     /** Which side is open. Null until it's known, so that the wrong one never shows up first. */
     val novels: StateFlow<Boolean?> = parts.settings.data.map { it.novels }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private val hero = MutableStateFlow<Long?>(null)
+    /** What's in front on one side. Both sides can be on screen at once, halfway through a swipe. */
+    inner class Front {
+        private val series = MutableStateFlow<Long?>(null)
 
-    /** The chapter that the button on the top panel opens. */
-    val next: StateFlow<Chapter?> = hero
-        .flatMapLatest { id -> if (id == null) flowOf(null) else parts.library.chapters(id).map { it.nextUp() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        /** The chapter that the button on it opens. */
+        val next: StateFlow<Chapter?> = series
+            .flatMapLatest { id -> if (id == null) flowOf(null) else parts.library.chapters(id).map { it.nextUp() } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+        fun show(seriesId: Long?) {
+            series.value = seriesId
+        }
+    }
+
+    /** Keeps the side that a swipe ended on. */
+    suspend fun turnTo(page: Int) {
+        parts.settings.updateData { it.copy(novels = page == 1) }
+    }
+
+    val comicInFront = Front()
+    val novelInFront = Front()
 
     val ideas = parts.ideas.now
 
@@ -48,9 +63,5 @@ class LibraryModel(private val parts: AppParts) : ViewModel() {
             opened[idea.id] = id
             then(id)
         }
-    }
-
-    fun showOnTop(seriesId: Long?) {
-        hero.value = seriesId
     }
 }

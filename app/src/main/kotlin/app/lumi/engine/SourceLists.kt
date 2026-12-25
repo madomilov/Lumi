@@ -56,8 +56,16 @@ class SourceLists(
             .groupBy { it.plugin.packageName }.mapValues { (_, some) -> some.maxBy { it.plugin.versionCode } }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
-    /** Opens a pasted link: a list, or a single plugin file. */
-    suspend fun open(link: String): Linked {
+    /** Opens a pasted link: a list, or a single plugin file. A list is kept from then on. */
+    suspend fun open(link: String): Linked = load(link).also { if (it is Linked.List) keep(it.list) }
+
+    private suspend fun keep(list: SourceList) {
+        settings.updateData {
+            it.copy(sourceLists = if (list.link in it.sourceLists) it.sourceLists else it.sourceLists + list.link, sourceListNames = it.sourceListNames + (list.link to list.name))
+        }
+    }
+
+    private suspend fun load(link: String): Linked {
         val url = link.trim()
         problemWith(url)?.let { throw NotAList(it) }
         return withFile(url) { file ->
@@ -69,7 +77,7 @@ class SourceLists(
 
     /** The list at a link, from memory if it was opened before. */
     suspend fun list(link: String): SourceList =
-        opened[link] ?: (open(link) as? Linked.List)?.list ?: throw NotAList()
+        opened[link] ?: (load(link) as? Linked.List)?.list ?: throw NotAList()
 
     /** Gets a plugin from a list and adds it. What arrives has to be what the list promised. */
     suspend fun add(plugin: ListedPlugin, list: SourceList): Plugin {
@@ -80,7 +88,7 @@ class SourceLists(
             throw NotAList("That file isn't the one the list promised, so it wasn't added.")
         }
         val added = manager.add(candidate)
-        settings.updateData { if (list.link in it.sourceLists) it else it.copy(sourceLists = it.sourceLists + list.link) }
+        keep(list)
         latest.value = latest.value.filter { it.link != list.link } + list
         return added
     }
@@ -94,7 +102,7 @@ class SourceLists(
             links.map { link ->
                 async {
                     try {
-                        (open(link) as? Linked.List)?.list
+                        (load(link) as? Linked.List)?.list
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -104,10 +112,12 @@ class SourceLists(
             }.awaitAll()
         }
         latest.value = fresh.filterNotNull()
+        // One that was removed in the meantime stays removed.
+        settings.updateData { s -> s.copy(sourceListNames = s.sourceListNames + latest.value.filter { it.link in s.sourceLists }.map { it.link to it.name }) }
     }
 
     suspend fun forget(link: String) {
-        settings.updateData { it.copy(sourceLists = it.sourceLists - link) }
+        settings.updateData { it.copy(sourceLists = it.sourceLists - link, sourceListNames = it.sourceListNames - link) }
         latest.value = latest.value.filter { it.link != link }
         opened.remove(link)
     }
