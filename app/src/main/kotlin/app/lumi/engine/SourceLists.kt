@@ -126,11 +126,13 @@ class SourceLists(
     }
 
     companion object {
+        /** The list that opens when no link is given. */
+        const val USUAL = "https://github.com/keiyoushi/extensions/raw/repo/index.pb"
+
         /** Why a link can't be used, or null when it can. A plugin runs inside Lumi, so nobody may be able to swap it on its way here. */
         fun problemWith(link: String): String? {
             val url = link.toHttpUrlOrNull()
             return when {
-                link.isEmpty() -> "Paste a link first."
                 url == null || link.any { it.isWhitespace() } -> "A link starts with https:// and has no spaces."
                 url.isHttps || BuildConfig.DEBUG && url.host == "localhost" -> null
                 else -> "Lumi only adds sources over https, so nobody can swap them on the way."

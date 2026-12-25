@@ -29,6 +29,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 ## Step 4: sources and search
 
 - **Three list formats** work: the old one (`index.min.json`), and the new one as JSON or as zipped Protobuf. They're Mihon's, so any list made for Mihon should open. A direct link to a single source file works too.
+- **The usual list** is the Keiyoushi one, which you picked. Its link is in grey in the field, and an empty field opens it. Lumi still comes with no sources: nothing is added until you tap Add.
 - **Only https links** can add sources, because a source runs inside Lumi. Once added, a source may still read a site that only has http, because some sites do.
 - **What a list promises has to match what arrives:** the file's name and signature are checked before anything in it runs.
 - **Lumi remembers a list** after you add something from it, and looks there for updates when you open Sources, once an hour at most. Updates wait for your tap.

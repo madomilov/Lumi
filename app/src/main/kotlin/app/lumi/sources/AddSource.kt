@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.graphics.SolidColor
@@ -106,12 +107,13 @@ private fun ColumnScope.LinkSheet(onFile: () -> Unit) {
 
     fun check() {
         if (busy) return
-        SourceLists.problemWith(link.trim())?.let { problem = it; return }
+        val wanted = link.trim().ifEmpty { SourceLists.USUAL }
+        SourceLists.problemWith(wanted)?.let { problem = it; return }
         problem = ""
         busy = true
         scope.launch {
             try {
-                when (val there = parts.lists.open(link)) {
+                when (val there = parts.lists.open(wanted)) {
                     is Linked.File -> shell.confirmSource(parts, there.candidate)
                     is Linked.List -> shell.open(Screen.Pick(there.list.link))
                 }
@@ -126,13 +128,13 @@ private fun ColumnScope.LinkSheet(onFile: () -> Unit) {
     }
 
     Txt("Add a source", side.padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
-    Txt("Paste the link to a source or a list of them, or pick a source file you've already downloaded.", side.padding(bottom = 14.dp), color = c.ink2)
+    Txt("Paste the link to a source or a list of them, or pick a source file you've already downloaded. Leave it empty to use the list in grey.", side.padding(bottom = 14.dp), color = c.ink2)
     Row(side.fillMaxWidth().background(c.paper).border(LumiShape.border, c.ink).height(54.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-            if (link.isEmpty()) Txt("https://", color = c.ink2)
+            if (link.isEmpty()) Txt(SourceLists.USUAL, Modifier.clearAndSetSemantics {}, color = c.ink2, maxLines = 1)
             BasicTextField(
                 link, { link = it; problem = "" },
-                Modifier.fillMaxWidth().semantics { contentDescription = "Link to a source" },
+                Modifier.fillMaxWidth().semantics { contentDescription = "Link to a source. Leave it empty for the usual list" },
                 textStyle = LumiType.body.copy(color = c.ink),
                 cursorBrush = SolidColor(c.blueInk),
                 singleLine = true,

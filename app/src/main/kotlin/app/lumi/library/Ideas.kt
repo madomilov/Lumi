@@ -162,8 +162,8 @@ class Ideas(
             .mapNotNull { r -> saved.places[r.tip.id]?.series?.let { Idea(r.tip.id, it, r.because) } }
             .filter { it.series.sourceId in want.sources }.take(READY)
         val more = looking && ideas.size < SHOWN
-        _now.value = IdeasNow(if (more && wait && _now.value?.ideas.isNullOrEmpty()) emptyList() else ideas, more)
         if (ideas != saved.shown) save(saved.copy(shown = ideas))
+        _now.value = IdeasNow(if (more && wait && _now.value?.ideas.isNullOrEmpty()) emptyList() else ideas, more)
         return ideas
     }
 
