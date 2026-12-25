@@ -1,6 +1,20 @@
 # Novels: research and questions
 
-Nothing here is built. This is what I found on 25 December 2026, how it would fit Lumi, and what I need you to decide. Answer by number, or say "Yes to all".
+This is what I found on 25 December 2026, how novels would fit Lumi, and what you decided the same day. No app code yet.
+
+## What you decided
+
+| Question | Answer |
+|---|---|
+| Q24 Where chapters come from | EPUB files first, then LNReader plugins |
+| Q25 Bookshelf | Yes, in Lumi's style, with a Comics / Novels switch. A clickable version comes before any app code |
+| Q26 Scroll or pages | Scroll, flowing into the next chapter |
+| Q27 Text settings | Text size, line spacing, margins, three fonts |
+| Q28 Chapters on the phone | The next 50, and read ones are kept |
+| Q29 to Q32 Recaps | **On hold.** You'll think about them later. Nothing about them gets built, and no novel text leaves the phone |
+| Q33 When | Sooner than after the two weeks, so novels start now, next to your testing of comics |
+
+The questions below stay as they were asked, so the reasons aren't lost.
 
 ## Your four novels
 
