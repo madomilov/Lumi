@@ -12,8 +12,9 @@ android {
         applicationId = "lumi.test14"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.4.1"
+        // Build with -PtestVersion=2 for an update.
+        versionCode = providers.gradleProperty("testVersion").getOrElse("1").toInt()
+        versionName = "1.4.$versionCode"
     }
 
     sourceSets["main"].kotlin.directories.add("../shared/src")

@@ -1,5 +1,7 @@
 package app.lumi
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import app.lumi.engine.SourceLists
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
@@ -57,6 +59,10 @@ class AppParts(app: Application) {
     val reader = ReaderPrefs(settings, scope)
     val database = Room.databaseBuilder(app, LumiDatabase::class.java, "lumi.db").build()
     val sources = SourceManager(app, settings, scope)
+    val lists = SourceLists(app, network.client, settings, sources, scope)
+
+    /** Sources whose website the user just visited, so that whatever failed can try again. */
+    val visited = MutableSharedFlow<Long>(extraBufferCapacity = 4)
     val library = LibraryRepository(database, sources::get)
     val pages = PageStore(app, database, sources::get)
     val checker = UpdateChecker(database, library, sources)

@@ -67,9 +67,11 @@ class SourceManager(
         added
     }
 
-    suspend fun remove(packageName: String) = changes.withLock {
-        loader.remove(packageName)
+    /** Call the result to put it back. */
+    suspend fun remove(packageName: String): suspend () -> Unit = changes.withLock {
+        val removed = loader.remove(packageName)
         _plugins.value = _plugins.value?.filter { it.packageName != packageName }
+        return@withLock { if (removed != null) add(removed) }
     }
 
     suspend fun setOn(id: Long, on: Boolean) {

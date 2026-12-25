@@ -91,6 +91,8 @@ class SecondMoon(override val lang: String) : HttpSource() {
             TestSeries(21, "Second Moon Rising", "Kwon Haneul", "One night the sky had two of them.", 74),
             TestSeries(22, "Tea for the Executioner", "Shen Yao", "He retires tomorrow. He has one guest left.", 18),
             TestSeries(23, "Rust Belt Exorcist", "Jang Doyun", "The factory closed. The night shift didn't.", 88),
+            // Inkwell Press has this one too, with other chapters.
+            TestSeries(25, "Midnight Dispatch", "Oh Taerin", "Letters for people who don't exist yet.", 33),
             TestSeries(24, "Paper Tigers", "Fang Lin", "Their school lost every match for a hundred years.", 52),
         )
     }

@@ -1,5 +1,7 @@
 package app.lumi.ui
 
+import app.lumi.sources.SiteScreen
+import app.lumi.sources.PickScreen
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.SolidColor
@@ -102,6 +104,10 @@ sealed interface Screen {
     @Serializable data object Search : Screen
     @Serializable data object Sources : Screen
     @Serializable data class Series(val id: Long) : Screen
+    /** The sources on a list, to pick from. */
+    @Serializable data class Pick(val link: String) : Screen
+    /** The website of a source. */
+    @Serializable data class Site(val sourceId: Long) : Screen
     @Serializable data class Reader(val chapterId: Long) : Screen
 }
 
@@ -205,6 +211,13 @@ fun BoxScope.StatusStrip(art: () -> Boolean) {
     )
 }
 
+/** A page without art at the top: what scrolls goes under a strip of paper instead of under the clock. */
+@Composable
+private fun Page(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
+    content()
+    StatusStrip { false }
+}
+
 private class Tab(val screen: Screen, val name: String, val icon: LumiIcon)
 
 private val tabs = listOf(
@@ -244,8 +257,10 @@ fun LumiRoot(nav: NavHostController = rememberNavController()) {
                         exitTransition = { fadeOut(tween(time)) },
                     ) {
                         composable<Screen.Library> { Place { LibraryScreen() } }
-                        composable<Screen.Search> { Place { SearchScreen() } }
-                        composable<Screen.Sources> { Place { SourcesScreen() } }
+                        composable<Screen.Search> { Place { Page { SearchScreen() } } }
+                        composable<Screen.Sources> { Place { Page { SourcesScreen() } } }
+                        composable<Screen.Pick> { Place { Page { PickScreen(it.toRoute<Screen.Pick>().link) } } }
+                        composable<Screen.Site> { Place { SiteScreen(it.toRoute<Screen.Site>().sourceId) } }
                         composable<Screen.Series> { Place { SeriesScreen(it.toRoute<Screen.Series>().id) } }
                         composable<Screen.Reader> { Place { ReaderScreen(it.toRoute<Screen.Reader>().chapterId) } }
                     }

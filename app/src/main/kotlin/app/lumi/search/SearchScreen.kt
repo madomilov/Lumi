@@ -1,5 +1,10 @@
 package app.lumi.search
 
+import app.lumi.ui.components.SeriesArt
+import app.lumi.ui.components.PencilSketch
+import app.lumi.ui.components.Drawn
+import app.lumi.library.askWhereYouAre
+import app.lumi.data.SeriesCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -101,7 +106,11 @@ fun SearchScreen() {
 
     val searching = model.query.isNotBlank()
     val shown = model.results.filter { model.only == null || it.source.id == model.only }
-    val found = shown.flatMap { it.found }
+    val own by model.own.collectAsStateWithLifecycle()
+    val inLibrary by model.inLibrary.collectAsStateWithLifecycle()
+    // What's in the library is shown above the results already.
+    val found = shown.flatMap { it.found }.filter { !searching || it.key !in inLibrary }
+    val matches = remember(found) { found.together() }
     val busy = shown.filter { it.busy }
     val failed = shown.filter { it.problem != null }
     val open = { f: Found -> model.remember(); model.open(f) { shell.open(Screen.Series(it)) } }
@@ -126,23 +135,48 @@ fun SearchScreen() {
             }
         }
         if (!searching) item { SectionTitle("New on your sources") }
-        if (busy.isNotEmpty() || (searching && found.isNotEmpty())) {
+        if (searching && own.isNotEmpty()) {
+            item { SectionTitle("In your library") }
+            items(own, key = { "own ${it.series.id}" }) { card -> OwnRow(card) { shell.open(Screen.Series(card.series.id)) } }
+            item { SectionTitle("On your sources") }
+        }
+        if (busy.isNotEmpty() || (searching && (found.isNotEmpty() || own.isNotEmpty()))) {
             item {
-                val text = if (busy.isNotEmpty()) "${if (searching) "Searching" else "Asking"} ${busy.map { it.source.name }.distinct().joinToString(" and ")}" else count(found.size, "result")
+                val names = busy.map { it.source.name }.distinct()
+                val text = when {
+                    names.isEmpty() -> count(matches.size, "result")
+                    names.size > 3 -> "${if (searching) "Searching" else "Asking"} ${names.size} sources"
+                    else -> "${if (searching) "Searching" else "Asking"} ${names.joinToString(" and ")}"
+                }
                 Txt(text, Modifier.padding(horizontal = LumiShape.margin, vertical = 11.dp).semantics { liveRegion = LiveRegionMode.Polite }, anek(15f, 450), Lumi.colors.ink2)
             }
         }
-        items(failed, key = { "failed ${it.source.id}" }) { f ->
-            Notice("${f.source.name}: ${f.problem}", Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp), "Try again") { model.retry(f.source) }
+        // Several failures would push the results off the screen, so they share one line until it's tapped.
+        val folded = failed.size > 1 && !model.showFailed
+        if (folded) {
+            item(key = "failed") {
+                Notice("${failed.size} sources didn't work.", Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp), "Show") { model.showFailed = true }
+            }
+        }
+        items(if (folded) emptyList() else failed, key = { "failed ${it.source.id}" }) { f ->
+            Notice("${f.source.name}: ${f.problem}", Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp), if (f.asksPerson) "Open it" else "Try again") {
+                if (f.asksPerson) shell.open(Screen.Site(f.source.id)) else model.retry(f.source)
+            }
         }
         if (searching) {
-            items(found, key = { it.key }) { ResultRow(it) { open(it) } }
-            if (busy.isEmpty() && found.isEmpty() && failed.isEmpty() && shown.isNotEmpty()) {
+            items(matches, key = { it.first.key }) { m ->
+                ResultRow(m.first, m.copies.map { it.source.name }.distinct().joinToString(" and "), { open(m.first) }) {
+                    model.remember()
+                    model.open(m.first) { shell.askWhereYouAre(parts, it) }
+                }
+            }
+            if (busy.isNotEmpty()) item { GhostRow() }
+            if (busy.isEmpty() && own.isEmpty() && found.isEmpty() && shown.size > failed.size) {
                 item {
                     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp)) {
                         Txt("No match for “${model.query.trim()}”", Modifier.padding(top = 20.dp, bottom = 8.dp), LumiType.emptyTitle)
                         Txt(
-                            "Searched ${shown.map { it.source.name }.distinct().joinToString()}. Try one word from the title, or the author.",
+                            "Searched ${(shown - failed.toSet()).map { it.source.name }.distinct().let { if (it.size > 4) "${it.size} sources" else it.joinToString() }}. Try one word from the title, or the author.",
                             Modifier.padding(bottom = 18.dp),
                             color = Lumi.colors.ink2,
                         )
@@ -151,9 +185,10 @@ fun SearchScreen() {
                 }
             }
         } else {
-            items(found.chunked(2), key = { it.first().key }) { pair ->
+            // The new things first, what the user already has after them.
+            items(found.sortedBy { it.key in inLibrary }.chunked(2), key = { it.first().key }) { pair ->
                 Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    pair.forEach { GridCard(it, Modifier.weight(1f)) { open(it) } }
+                    pair.forEach { GridCard(it, it.key in inLibrary, Modifier.weight(1f)) { open(it) } }
                     if (pair.size == 1) Box(Modifier.weight(1f))
                 }
             }
@@ -205,16 +240,50 @@ private fun CoverFrame(found: Found, modifier: Modifier) = CoverArt(
 )
 
 @Composable
-private fun GridCard(found: Found, modifier: Modifier, onClick: () -> Unit) {
+private fun GridCard(found: Found, had: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(modifier.tap(onClick = onClick)) {
         CoverFrame(found, Modifier.padding(bottom = 8.dp).fillMaxWidth().aspectRatio(182f / 252f))
         Txt(found.title, style = anek(16f, 650, lineHeight = 1.22f), maxLines = 3)
-        Txt(found.source.name, Modifier.padding(top = 2.dp), LumiType.small, Lumi.colors.ink2, maxLines = 1)
+        Txt(if (had) "In your library" else found.source.name, Modifier.padding(top = 2.dp), LumiType.small, Lumi.colors.ink2, maxLines = 1)
     }
 }
 
 @Composable
-private fun ResultRow(found: Found, onClick: () -> Unit) {
+private fun OwnRow(card: SeriesCard, onClick: () -> Unit) {
+    val s = card.series
+    Row(
+        Modifier.fillMaxWidth().tap(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SeriesArt(
+            s, Modifier.size(70.dp, 98.dp).border(LumiShape.border, if (Lumi.colors.night) Color.Transparent else Lumi.colors.ink),
+            if (card.caughtUp) Drawn.Ink else Drawn.Colour,
+        )
+        Column(Modifier.weight(1f)) {
+            Txt(s.title, Modifier.padding(bottom = 3.dp), anek(18f, 700, lineHeight = 1.2f), maxLines = 3)
+            Txt(if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read", style = LumiType.small, color = Lumi.colors.ink2)
+        }
+        Icon(Icons.Next, color = Lumi.colors.ink2)
+    }
+}
+
+/** Where a result will be, while a source is still answering. */
+@Composable
+private fun GhostRow() = Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    PencilSketch(ghostCover, Modifier.size(104.dp, 148.dp))
+    PencilSketch(ghostLines, Modifier.weight(1f).aspectRatio(240f / 148f))
+}
+
+private val ghostCover = Pencil(
+    104f, 148f,
+    bold = listOf("M3 4L101 2L102 145L2 146Z", "M52 29A26 33 0 1 0 52 95A26 33 0 1 0 52 29Z", "M27 68Q56 76 78 65M51 29Q60 62 52 95"),
+    light = listOf("M0 7L104 4M4 0L5 148", "M42 94Q40 112 12 126M62 94Q64 112 92 126"),
+)
+private val ghostLines = Pencil(240f, 148f, bold = listOf("M2 20L170 18M2 44L120 45"), light = listOf("M2 64L150 63"))
+
+@Composable
+private fun ResultRow(found: Found, where: String, onClick: () -> Unit, onAdd: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().tap(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -224,7 +293,8 @@ private fun ResultRow(found: Found, onClick: () -> Unit) {
             Txt(found.title, Modifier.padding(top = 2.dp, bottom = 3.dp), anek(18f, 700, lineHeight = 1.2f), maxLines = 4)
             val by = found.series.author?.trim()
             if (!by.isNullOrEmpty()) Txt("By $by", style = LumiType.small, color = Lumi.colors.ink2, maxLines = 1)
-            Txt(found.source.name, style = LumiType.small, color = Lumi.colors.ink2, maxLines = 1)
+            Txt(where, Modifier.padding(bottom = 9.dp), LumiType.small, Lumi.colors.ink2, maxLines = 2)
+            SlantButton("Add", onAdd, icon = Icons.Plus, compact = true)
         }
     }
 }

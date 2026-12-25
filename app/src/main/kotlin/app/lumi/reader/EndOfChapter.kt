@@ -1,5 +1,6 @@
 package app.lumi.reader
 
+import app.lumi.data.wantsPerson
 import app.lumi.library.askWhereYouAre
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -137,7 +138,9 @@ private fun Blocked(problem: Throwable, section: Section, model: ReaderModel, pr
         } else {
             Title("This chapter won't open", front)
             Words(friendlyMessage(problem), front)
-            button("Try again", Icons.Refresh) { model.retry(section) }
+            val site = model.series?.sourceId?.takeIf { problem.wantsPerson }
+            if (site != null) button("Open the site", null) { shell.open(Screen.Site(site)) }
+            else button("Try again", Icons.Refresh) { model.retry(section) }
         }
         LinkButton("Go back", shell::back, color = front)
     }

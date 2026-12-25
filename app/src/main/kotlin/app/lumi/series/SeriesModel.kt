@@ -1,5 +1,6 @@
 package app.lumi.series
 
+import app.lumi.data.wantsPerson
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,9 +21,13 @@ class SeriesModel(private val parts: AppParts, private val id: Long) : ViewModel
         private set
     var problem by mutableStateOf<String?>(null)
         private set
+    /** Opening the source's site may solve [problem]. */
+    var asksPerson by mutableStateOf(false)
+        private set
     var oldestFirst by mutableStateOf(false)
 
     init {
+        viewModelScope.launch { parts.visited.collect { if (it == series.value?.sourceId) refresh() } }
         refresh()
     }
 
@@ -37,6 +42,7 @@ class SeriesModel(private val parts: AppParts, private val id: Long) : ViewModel
                 throw e
             } catch (e: Throwable) {
                 problem = friendlyMessage(e)
+                asksPerson = e.wantsPerson
             } finally {
                 loading = false
             }

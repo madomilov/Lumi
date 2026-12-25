@@ -151,6 +151,9 @@ class PageStore(
 }
 
 /** Turns an error into words that say what happened. */
+/** The site refuses apps until a person has opened it and passed its check. */
+val Throwable.wantsPerson: Boolean get() = this is eu.kanade.tachiyomi.network.HttpException && (code == 403 || code == 503)
+
 fun friendlyMessage(e: Throwable): String = when (e) {
     is SourceMissing -> e.message!!
     is java.net.UnknownHostException, is java.net.ConnectException -> "Couldn't connect. Check your internet."

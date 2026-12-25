@@ -1,16 +1,32 @@
 package lumi.testsite
 
+import android.app.Application
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
 
 class TestSeries(val id: Int, val title: String, val author: String, val about: String, val chapters: Int, val finished: Boolean = false)
 
-/** A pretend site. Every request to [HOST] is answered here, after a short wait like a real one. */
-class TestSite(private val prefix: String, private val series: List<TestSeries>, private val waitMs: Long = 250) : Interceptor {
+/**
+ * A pretend site. Every request to [HOST] is answered here, after a short wait like a real one.
+ *
+ * To make it publish new chapters, put a file called test-releases in the app's own folder, with lines
+ * such as "6 2": two more chapters for series 6.
+ */
+class TestSite(private val prefix: String, private val listed: List<TestSeries>, private val waitMs: Long = 250) : Interceptor {
+
+    private val series: List<TestSeries>
+        get() {
+            val file = File(Injekt.get<Application>().filesDir, "test-releases")
+            val more = if (file.exists()) file.readLines().map { it.trim().split(' ') }.filter { it.size == 2 }.associate { (id, n) -> id.toInt() to n.toInt() } else emptyMap()
+            return listed.map { s -> TestSeries(s.id, s.title, s.author, s.about, s.chapters + (more[s.id] ?: 0), s.finished) }
+        }
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val url = chain.request().url

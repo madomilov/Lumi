@@ -1,5 +1,20 @@
 package app.lumi.sources
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import eu.kanade.tachiyomi.source.online.HttpSource
+import app.lumi.ui.components.SectionTitle
+import app.lumi.ui.components.Notice
+import app.lumi.ui.components.IconButton
+import app.lumi.ui.Shell
+import app.lumi.ui.Screen
+import app.lumi.engine.SourceListReader
+import app.lumi.engine.PluginUpdate
+import app.lumi.data.count
+import app.lumi.AppParts
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +77,10 @@ fun SourcesScreen() {
     val all = plugins ?: return
     val list = entries ?: return
     val broken = all.filterIsInstance<Plugin.Broken>()
+    val updates by parts.lists.updates.collectAsStateWithLifecycle()
+    val lists by remember { parts.settings.data.map { it.sourceLists } }.collectAsStateWithLifecycle(emptyList())
+    val used by remember { parts.library.countBySource() }.collectAsStateWithLifecycle(emptyMap())
+    LaunchedEffect(Unit) { parts.lists.check() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         PageTop("Sources") {
@@ -75,12 +94,19 @@ fun SourcesScreen() {
         }
         Txt("Lumi searches these and loads chapters from them.", Modifier.padding(horizontal = LumiShape.margin), color = Lumi.colors.ink2)
         Spacer(Modifier.height(10.dp))
+        if (updates.isNotEmpty()) {
+            Notice(
+                if (updates.size == 1) "${updates.values.first().plugin.name} has an update." else "${updates.size} sources have updates.",
+                Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 10.dp),
+                "Update",
+            ) { parts.scope.launch { updates.values.toList().forEach { u -> shell.addSource(u.plugin.name) { parts.lists.add(u.plugin, u.list) } } } }
+        }
         list.forEachIndexed { i, entry ->
             if (i > 0) Hairline()
             Row(Modifier.fillMaxWidth().padding(end = LumiShape.margin), verticalAlignment = Alignment.CenterVertically) {
-                Row2(entry.source.name, languageName(entry.source.lang), Modifier.weight(1f), onClick = {
-                    shell.showSheet { SourceSheet(entry.plugin) }
-                })
+                val n = used[entry.source.id] ?: 0
+                val small = languageName(entry.source.lang) + "\n" + if (n == 0) "Nothing in your library" else count(n, "series", "series") + " in your library"
+                Row2(entry.source.name, small, Modifier.weight(1f), onClick = { shell.sourceSheet(parts, entry.plugin, updates[entry.plugin.packageName]) })
                 Box(
                     Modifier.size(56.dp, 48.dp)
                         .toggleable(entry.on, role = Role.Switch, interactionSource = null, indication = null) { on ->
@@ -93,33 +119,81 @@ fun SourcesScreen() {
         }
         broken.forEach { plugin ->
             if (list.isNotEmpty() || plugin != broken.first()) Hairline()
-            Row2(plugin.name, plugin.problem.message, onClick = { shell.showSheet { SourceSheet(plugin) } })
+            Row2(plugin.name, plugin.problem.message, onClick = { shell.sourceSheet(parts, plugin, updates[plugin.packageName]) })
+        }
+        if (lists.isNotEmpty()) {
+            SectionTitle("Your lists")
+            lists.forEach { link ->
+                Row2(SourceListReader.hostOf(link), "Pick more sources", onClick = { shell.open(Screen.Pick(link)) }) {
+                    IconButton(Icons.Trash, "Remove this list", {
+                        parts.scope.launch {
+                            parts.lists.forget(link)
+                            shell.say("List removed. Its sources stay, but won't get updates.")
+                        }
+                    }, color = Lumi.colors.ink2)
+                }
+            }
         }
         Spacer(Modifier.height(28.dp))
     }
 }
 
-@Composable
-private fun SourceSheet(plugin: Plugin) {
-    val parts = LocalContext.current.lumi
-    val shell = LocalShell.current
-    Column(Modifier.padding(horizontal = LumiShape.margin)) {
-        Txt(plugin.name, Modifier.padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
-        val about = when (plugin) {
-            is Plugin.Ready -> "Version ${plugin.info.versionName}" +
-                if (plugin.sources.size > 1) ". Brings ${plugin.sources.size} sources: ${plugin.sources.joinToString { languageName(it.lang) }}." else "."
-            is Plugin.Broken -> plugin.problem.message!!
+/** What a source is, and removing it. */
+private fun Shell.sourceSheet(parts: AppParts, plugin: Plugin, update: PluginUpdate?) = showSheet {
+    val used = plugin.usedBy(parts)
+    Txt(plugin.name, Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
+    val about = when (plugin) {
+        is Plugin.Ready -> buildString {
+            append("Version ${plugin.info.versionName}")
+            append(if (update != null) ". Version ${update.plugin.versionName} is out." else ".")
+            if (plugin.sources.size > 1) append("\nBrings ${plugin.sources.size} sources: ${plugin.sources.joinToString { "${it.name} (${it.lang})" }}.")
         }
-        Txt(about, Modifier.padding(bottom = 14.dp), color = Lumi.colors.ink2)
+        is Plugin.Broken -> plugin.problem.message!!
+    }
+    Txt(about, Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 8.dp), color = Lumi.colors.ink2)
+    if (update != null) Row2("Update", "From ${update.list.name}", icon = Icons.Refresh, onClick = { hideSheet(); parts.scope.launch { addSource(plugin.name) { parts.lists.add(update.plugin, update.list) } } })
+    val site = (plugin as? Plugin.Ready)?.sources?.firstOrNull { it is HttpSource }
+    if (site != null) Row2("Open its site", SourceListReader.hostOf((site as HttpSource).baseUrl), icon = Icons.Source, onClick = { open(Screen.Site(site.id)) })
+    Row2(
+        "Remove source",
+        when (used) {
+            null -> null
+            0 -> "Nothing in your library uses it"
+            1 -> "1 series in your library loads from it"
+            else -> "$used series in your library load from it"
+        },
+        icon = Icons.Trash,
+        onClick = { removeSheet(parts, plugin, used ?: 0) },
+    )
+}
+
+@Composable
+private fun Plugin.usedBy(parts: AppParts): Int? {
+    val counts by produceState<Map<Long, Int>?>(null) { value = parts.library.countBySource().first() }
+    val ids = (this as? Plugin.Ready)?.sources.orEmpty().map { it.id }
+    return counts?.let { c -> ids.sumOf { c[it] ?: 0 } }
+}
+
+private fun Shell.removeSheet(parts: AppParts, plugin: Plugin, used: Int) = showSheet {
+    Column(Modifier.padding(horizontal = LumiShape.margin)) {
+        Txt("Remove ${plugin.name}?", Modifier.padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
+        Txt(
+            when (used) {
+                0 -> "Nothing in your library uses it."
+                1 -> "1 series will stop getting new chapters until you add it back. Your library, progress and downloads stay."
+                else -> "$used series will stop getting new chapters until you add it back. Your library, progress and downloads stay."
+            },
+            Modifier.padding(bottom = 14.dp), color = Lumi.colors.ink2,
+        )
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SlantButton("Keep it", ::hideSheet, Modifier.weight(1f), kind = ButtonKind.Soft)
             SlantButton("Remove", {
-                shell.hideSheet()
+                hideSheet()
                 parts.scope.launch {
-                    parts.sources.remove(plugin.packageName)
-                    shell.say("${plugin.name} removed")
+                    val undo = parts.sources.remove(plugin.packageName)
+                    say("Removed ${plugin.name}.", "Undo") { parts.scope.launch { undo() } }
                 }
-            }, Modifier.weight(1f), icon = Icons.Trash, kind = ButtonKind.Danger)
-            SlantButton("Close", shell::hideSheet, Modifier.weight(1f), kind = ButtonKind.Soft)
+            }, Modifier.weight(1f), kind = ButtonKind.Danger)
         }
     }
 }

@@ -1,5 +1,6 @@
 package app.lumi.data
 
+import kotlinx.coroutines.flow.map
 import androidx.room.withTransaction
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -19,6 +20,8 @@ class LibraryRepository(private val db: LumiDatabase, private val sourceOf: susp
     private val chapterDao = db.chapters()
 
     fun library(): Flow<List<SeriesCard>> = seriesDao.library()
+    /** How many library series load from each source. */
+    fun countBySource(): Flow<Map<Long, Int>> = seriesDao.countBySource().map { all -> all.associate { it.sourceId to it.count } }
     fun series(id: Long): Flow<Series?> = seriesDao.watch(id)
     fun chapters(seriesId: Long): Flow<List<Chapter>> = chapterDao.watch(seriesId)
     suspend fun chaptersOnce(seriesId: Long): List<Chapter> = chapterDao.of(seriesId)

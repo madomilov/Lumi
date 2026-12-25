@@ -89,6 +89,9 @@ class ReaderModel(private val parts: AppParts, chapterId: Long) : ViewModel() {
     private val first = chapterId
 
     init {
+        viewModelScope.launch {
+            parts.visited.collect { id -> if (id == series?.sourceId) sections.filter { it.problem != null }.forEach(::retry) }
+        }
         start()
     }
 

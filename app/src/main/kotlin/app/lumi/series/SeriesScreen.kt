@@ -128,7 +128,10 @@ fun SeriesScreen(seriesId: Long) {
                     if (!s.author.isNullOrEmpty()) Txt("By ${s.author}", style = anek(17f, 600, lineHeight = 1.4f))
                     Txt((if (s.status == SManga.ONGOING || s.status == SManga.UNKNOWN) list.rhythm() else null) ?: statusText(s.status), Modifier.padding(bottom = 16.dp), color = Lumi.colors.ink2)
                     if (entries != null && (source == null || !source.on)) SourceOff(source, s.inLibrary)
-                    else model.problem?.let { Notice(it, Modifier.padding(bottom = 16.dp), "Try again", model::refresh) }
+                    else model.problem?.let {
+                        val open = model.asksPerson
+                        Notice(it, Modifier.padding(bottom = 16.dp), if (open) "Open it" else "Try again") { if (open) shell.open(Screen.Site(s.sourceId)) else model.refresh() }
+                    }
                     if (s.inLibrary) {
                         ReadButton(list, model.loading) { shell.open(Screen.Reader(it.id)) }
                         Toggles(s, act)

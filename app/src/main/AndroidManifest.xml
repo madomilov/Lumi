@@ -9,6 +9,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Lumi"
+        android:networkSecurityConfig="@xml/network"
         android:largeHeap="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.Lumi">

@@ -25,3 +25,13 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **Finished series aren't checked** for new chapters, unless you open their page.
 - **Changing the source** searches your other sources for the same title. Chapters are matched by number, so what you read stays read.
 - **Removing a series** keeps what you read. Adding it again picks up where you were.
+
+## Step 4: sources and search
+
+- **Three list formats** work: the old one (`index.min.json`), and the new one as JSON or as zipped Protobuf. They're Mihon's, so any list made for Mihon should open. A direct link to a single source file works too.
+- **Only https links** can add sources, because a source runs inside Lumi. Once added, a source may still read a site that only has http, because some sites do.
+- **What a list promises has to match what arrives:** the file's name and signature are checked before anything in it runs.
+- **Lumi remembers a list** after you add something from it, and looks there for updates when you open Sources, once an hour at most. Updates wait for your tap.
+- **When a site wants to check that you're a person,** Lumi opens the site inside the app and you pass the check yourself. Lumi never solves these on its own.
+- **The same series on several sources** is one search result, matched by exact title.
+- **Two or more failing sources** share one line above the results, with a "Show" link.

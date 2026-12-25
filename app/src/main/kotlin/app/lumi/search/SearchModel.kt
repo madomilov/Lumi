@@ -1,5 +1,12 @@
 package app.lumi.search
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.StateFlow
+import app.lumi.data.wantsPerson
+import app.lumi.data.SeriesCard
+import app.lumi.data.Banners
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,7 +34,24 @@ data class Found(val source: Source, val series: SManga) {
 }
 
 /** One source's part of a search. */
-data class SourceSearch(val source: Source, val busy: Boolean = true, val found: List<Found> = emptyList(), val problem: String? = null)
+data class SourceSearch(
+    val source: Source,
+    val busy: Boolean = true,
+    val found: List<Found> = emptyList(),
+    val problem: String? = null,
+    /** Opening the source's site may solve [problem]. */
+    val asksPerson: Boolean = false,
+)
+
+/** The same series, from every source that has it. */
+class Match(val copies: List<Found>) {
+    val first get() = copies.first()
+}
+
+/** Puts copies of one series from different sources together. They count as the same when their titles do. */
+fun List<Found>.together(): List<Match> = groupBy { f -> Banners.plain(f.title).ifEmpty { f.key } }.values
+    // One source can have two different works with the same title.
+    .flatMap { same -> if (same.distinctBy { it.source.id }.size == same.size) listOf(Match(same)) else same.map { Match(listOf(it)) } }
 
 class SearchModel(private val parts: AppParts) : ViewModel() {
     val sources = parts.sources.entries
@@ -44,10 +68,24 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
     var results by mutableStateOf<List<SourceSearch>>(emptyList())
         private set
 
+    var showFailed by mutableStateOf(false)
+
+    private val library = parts.library.library().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** What matches in the user's own library, as a flow so it's right even while it loads. */
+    val own: StateFlow<List<SeriesCard>> = combine(library, snapshotFlow { query }) { all, text ->
+        val words = Banners.plain(text)
+        if (words.isEmpty()) emptyList() else all.filter { c -> listOfNotNull(c.series.title, c.series.author).any { words in Banners.plain(it) } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val inLibrary: StateFlow<Set<String>> = library.map { all -> all.mapTo(HashSet()) { "${it.series.sourceId} ${it.series.url}" } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
     private var job: Job? = null
     private var on: List<Source> = emptyList()
 
     init {
+        viewModelScope.launch { parts.visited.collect { id -> results.find { it.source.id == id && it.problem != null }?.let { retry(it.source) } } }
         viewModelScope.launch {
             sources.collect { entries ->
                 val now = entries.orEmpty().filter(SourceEntry::on).map { it.source }
@@ -91,6 +129,7 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
         val text = query.trim()
         job = viewModelScope.launch {
             delay(wait)
+            showFailed = false
             results = on.map { SourceSearch(it) }
             on.forEach { launch { ask(it, text) } }
         }
@@ -113,7 +152,7 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            SourceSearch(source, busy = false, problem = friendlyMessage(e))
+            SourceSearch(source, busy = false, problem = friendlyMessage(e), asksPerson = e.wantsPerson)
         }
         if (text == query.trim()) update(source) { answer }
     }

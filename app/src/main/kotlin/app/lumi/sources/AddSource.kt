@@ -1,5 +1,38 @@
 package app.lumi.sources
 
+import eu.kanade.tachiyomi.network.HttpException
+import app.lumi.ui.theme.anek
+import app.lumi.ui.components.tap
+import app.lumi.ui.components.Icons
+import app.lumi.ui.Shell
+import app.lumi.ui.Screen
+import app.lumi.engine.SourceLists
+import app.lumi.engine.PluginLoader
+import app.lumi.engine.Linked
+import app.lumi.AppParts
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +48,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lumi.data.friendlyMessage
+import app.lumi.engine.NotAList
 import app.lumi.engine.Plugin
-import app.lumi.engine.PluginInfo
+import app.lumi.engine.PluginProblem
 import app.lumi.lumi
 import app.lumi.ui.LocalShell
 import app.lumi.ui.components.ButtonKind
@@ -30,58 +64,139 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Lets the user pick an extension file, shows what it is, and adds it if they say yes. */
+/** Lets the user paste a link or pick a file, and adds what's there if they say yes. */
 @Composable
 fun rememberAddSource(): () -> Unit {
     val context = LocalContext.current
     val shell = LocalShell.current
-    val sources = context.lumi.sources
-    // Adding goes on even if the user leaves this screen.
-    val scope = context.lumi.scope
+    val parts = context.lumi
     val ui = rememberCoroutineScope()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         ui.launch {
-            val candidate = try {
+            try {
                 val input = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri) } ?: error("That file can't be opened.")
-                sources.inspect(input)
+                shell.confirmSource(parts, parts.sources.inspect(input))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 shell.say(friendlyMessage(e))
-                return@launch
-            }
-            shell.showSheet {
-                AddSheet(
-                    candidate.info,
-                    onCancel = { shell.hideSheet(); candidate.discard() },
-                    onAdd = {
-                        shell.hideSheet()
-                        scope.launch(Dispatchers.Main) {
-                            val message = try {
-                                when (val added = sources.add(candidate)) {
-                                    is Plugin.Ready -> "${added.name} added"
-                                    is Plugin.Broken -> added.problem.message!!
-                                }
-                            } catch (e: Exception) {
-                                friendlyMessage(e)
-                            }
-                            shell.say(message)
-                        }
-                    },
-                )
             }
         }
     }
-    // Some file apps don't know the type of an extension file, so every type is allowed.
-    return { pick.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*")) }
+    return {
+        shell.showSheet {
+            // Some file apps don't know the type of a source file, so every type is allowed.
+            LinkSheet { pick.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*")) }
+        }
+    }
 }
 
 @Composable
-private fun AddSheet(info: PluginInfo, onCancel: () -> Unit, onAdd: () -> Unit) {
+private fun ColumnScope.LinkSheet(onFile: () -> Unit) {
+    val c = Lumi.colors
+    val shell = LocalShell.current
+    val parts = LocalContext.current.lumi
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var link by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val side = Modifier.padding(horizontal = LumiShape.margin)
+
+    fun check() {
+        if (busy) return
+        SourceLists.problemWith(link.trim())?.let { problem = it; return }
+        problem = ""
+        busy = true
+        scope.launch {
+            try {
+                when (val there = parts.lists.open(link)) {
+                    is Linked.File -> shell.confirmSource(parts, there.candidate)
+                    is Linked.List -> shell.open(Screen.Pick(there.list.link))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                problem = if (e is HttpException) "There's nothing at that link (${e.code})." else friendlyMessage(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Txt("Add a source", side.padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
+    Txt("Paste the link to a source or a list of them, or pick a source file you've already downloaded.", side.padding(bottom = 14.dp), color = c.ink2)
+    Row(side.fillMaxWidth().background(c.paper).border(LumiShape.border, c.ink).height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+            if (link.isEmpty()) Txt("https://", color = c.ink2)
+            BasicTextField(
+                link, { link = it; problem = "" },
+                Modifier.fillMaxWidth().semantics { contentDescription = "Link to a source" },
+                textStyle = LumiType.body.copy(color = c.ink),
+                cursorBrush = SolidColor(c.blueInk),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Uri, ImeAction.Go),
+                keyboardActions = KeyboardActions { check() },
+            )
+        }
+        Box(
+            Modifier.fillMaxHeight().background(c.wash).tap {
+                scope.launch {
+                    val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
+                    if (text.isNullOrEmpty()) problem = "There's no text to paste." else { link = text; problem = "" }
+                }
+            }.padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) { Txt("Paste", style = anek(16f, 700)) }
+    }
+    Txt(problem, side.padding(top = 6.dp).heightIn(min = 24.dp).semantics { liveRegion = LiveRegionMode.Assertive }, LumiType.small, c.danger)
+    Row(side.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SlantButton("Use a file", { shell.hideSheet(); onFile() }, Modifier.weight(1f), icon = Icons.Folder, kind = ButtonKind.Soft)
+        SlantButton(if (busy) "Checking" else "Check link", ::check, Modifier.weight(1f), enabled = !busy)
+    }
+}
+
+/** Shows what a source file is, and adds it if the user says yes. */
+private fun Shell.confirmSource(parts: AppParts, candidate: PluginLoader.Candidate) = confirmSource(
+    parts, candidate.info.name, "Version ${candidate.info.versionName}" + if (candidate.info.adult) ". It has adult content" else "",
+    onCancel = candidate::discard,
+) { parts.sources.add(candidate) }
+
+/** Asks before adding a source. [add] goes on even if the user leaves the screen. */
+fun Shell.confirmSource(parts: AppParts, name: String, about: String, onCancel: () -> Unit = {}, add: suspend () -> Plugin) = showSheet {
+    AddSheet(name, about, { hideSheet(); onCancel() }) {
+        hideSheet()
+        parts.scope.launch { addSource(name, add) }
+    }
+}
+
+/** Adds a source and says how it went. */
+suspend fun Shell.addSource(name: String, add: suspend () -> Plugin) {
+    say("Adding $name.")
+    say(
+        try {
+            when (val added = add()) {
+                is Plugin.Ready -> "Added ${added.name}."
+                is Plugin.Broken -> "${added.name} was added, but it doesn't work. ${added.problem.message}"
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: PluginProblem) {
+            "Couldn't add $name. ${e.message}"
+        } catch (e: NotAList) {
+            "Couldn't add $name. ${e.message}"
+        } catch (e: Exception) {
+            if (e is HttpException && e.code == 404) "Couldn't add $name. Its file isn't there any more." else "Couldn't add $name. ${friendlyMessage(e)}"
+        },
+    )
+}
+
+@Composable
+private fun AddSheet(name: String, about: String, onCancel: () -> Unit, onAdd: () -> Unit) {
     Column(Modifier.padding(horizontal = LumiShape.margin)) {
-        Txt(info.name, Modifier.padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
-        Txt("Version ${info.versionName}" + if (info.adult) ". It has adult content" else "", Modifier.padding(bottom = 14.dp), color = Lumi.colors.ink2)
+        Txt(name, Modifier.padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
+        Txt(about, Modifier.padding(bottom = 14.dp), color = Lumi.colors.ink2)
         Txt(
             "A source runs inside Lumi, so it can use the internet and see your library. Only add one if you trust who made it.",
             Modifier.padding(bottom = 14.dp),

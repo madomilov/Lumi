@@ -63,12 +63,18 @@ class PluginLoader(private val context: Context) {
         }
     }
 
-    suspend fun remove(packageName: String): Unit = withContext(Dispatchers.IO) {
-        fileOf(packageName).delete()
+    /** Returns the removed plugin, so that it can be added again. */
+    suspend fun remove(packageName: String): Candidate? = withContext(Dispatchers.IO) {
+        val file = fileOf(packageName)
+        val kept = runCatching { inspect(file.inputStream()) }.getOrNull()
+        file.delete()
+        kept
     }
 
     /** Loads every plugin. One that fails comes back as [Plugin.Broken] and doesn't stop the others. */
     suspend fun loadAll(): List<Plugin> = withContext(Dispatchers.IO) {
+        // Files from the last run that were waiting for a yes or an undo.
+        context.cacheDir.listFiles { f -> f.name.startsWith("plugin") && f.extension == "apk" }?.forEach { it.delete() }
         folder.listFiles { f -> f.extension == "apk" }.orEmpty()
             .map { async { load(it) } }
             .awaitAll()
