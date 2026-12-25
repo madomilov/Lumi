@@ -46,7 +46,7 @@ class LumiUpdates(
     private val _loading = MutableStateFlow<Float?>(null)
     val loading: StateFlow<Float?> = _loading.asStateFlow()
 
-    /** The newer version, or null if there is none. Asks once a day at most, unless the user wants to know. */
+    /** The newer version, or null if there is none. Asks when Lumi starts, then once a day at most, unless the user wants to know. */
     @Throws(IOException::class)
     suspend fun check(force: Boolean = false): NewVersion? = lock.withLock {
         if (!force && clock() - checkedAt < DAY) return _new.value

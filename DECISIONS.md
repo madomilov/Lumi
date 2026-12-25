@@ -104,7 +104,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 
 ## New versions of Lumi
 
-- **They come from this repo's releases on GitHub.** Lumi asks GitHub once a day at most, when you open it, and sends nothing about you. You can also look yourself, at the bottom of Settings.
+- **They come from this repo's releases on GitHub.** Lumi asks GitHub when it starts, and once a day at most while it stays open. It sends nothing about you. You can also look yourself, at the bottom of Settings.
 - **You hear about a new version once.** After that it waits at the top of Settings, so it never gets in the way of reading.
 - **Android asks before it installs.** The first time, you also have to allow Lumi to install apps. Your library, progress and downloads stay.
 - **A file that isn't a newer Lumi is thrown away,** and Android refuses one that isn't signed with Lumi's key.
