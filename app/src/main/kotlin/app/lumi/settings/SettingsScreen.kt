@@ -1,10 +1,7 @@
 package app.lumi.settings
 
 import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +43,7 @@ import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.Icon
 import app.lumi.ui.components.Icons
 import app.lumi.ui.components.Notice
+import app.lumi.ui.components.OpenFileIn
 import app.lumi.ui.components.PageTop
 import app.lumi.ui.components.Row2
 import app.lumi.ui.components.SectionTitle
@@ -162,20 +160,12 @@ private suspend fun Shell.sampleAlert(parts: AppParts) {
     say("Add a series first. Then the sample can show its cover.")
 }
 
-/** Picks a file, starting in the folder where Lumi puts its backups. */
-private class OpenBackup : ActivityResultContracts.OpenDocument() {
-    override fun createIntent(context: Context, input: Array<String>): Intent = super.createIntent(context, input).putExtra(
-        DocumentsContract.EXTRA_INITIAL_URI,
-        DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:${Backups.DEFAULT_FOLDER}"),
-    )
-}
-
 /** Opens the list of backups to restore from. */
 @Composable
 fun rememberRestore(): () -> Unit {
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
-    val pick = rememberLauncherForActivityResult(OpenBackup()) { uri ->
+    val pick = rememberLauncherForActivityResult(OpenFileIn(Backups.DEFAULT_FOLDER)) { uri ->
         if (uri != null) parts.scope.launch {
             try {
                 val info = withContext(Dispatchers.IO) { parts.backups.readInfo(parts.backups.open(uri)) }

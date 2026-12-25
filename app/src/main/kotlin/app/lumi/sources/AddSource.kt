@@ -2,6 +2,7 @@ package app.lumi.sources
 
 import eu.kanade.tachiyomi.network.HttpException
 import app.lumi.ui.theme.anek
+import app.lumi.ui.components.OpenFileIn
 import app.lumi.ui.components.tap
 import app.lumi.ui.components.Icons
 import app.lumi.ui.Shell
@@ -34,7 +35,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,7 +71,7 @@ fun rememberAddSource(): () -> Unit {
     val shell = LocalShell.current
     val parts = context.lumi
     val ui = rememberCoroutineScope()
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pick = rememberLauncherForActivityResult(OpenFileIn("Download")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         ui.launch {
             try {

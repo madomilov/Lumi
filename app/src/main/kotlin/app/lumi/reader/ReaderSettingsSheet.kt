@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lumi.data.ReaderBackground
@@ -54,13 +55,15 @@ fun ReaderSettingsSheet() {
 
 @Composable
 private fun Line(name: String, value: Float, range: ClosedFloatingPointRange<Float>, words: (Float) -> String, step: Float = 1f, onChange: (Float) -> Unit) {
+    // Both labels grow with the phone's text size.
+    val big = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = LumiShape.margin),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Txt(name, Modifier.width(104.dp), anek(16f, 600), maxLines = 1)
+        Txt(name, Modifier.width(104.dp * big), anek(16f, 600), maxLines = 1)
         SlantSlider(value, range, onChange, name, Modifier.weight(1f), step)
-        Txt(words(value), Modifier.width(52.dp), anek(15f, 500).copy(fontFeatureSettings = "tnum"), Lumi.colors.ink2, maxLines = 1, align = TextAlign.End)
+        Txt(words(value), Modifier.width(52.dp * big), anek(15f, 500).copy(fontFeatureSettings = "tnum"), Lumi.colors.ink2, maxLines = 1, align = TextAlign.End)
     }
 }

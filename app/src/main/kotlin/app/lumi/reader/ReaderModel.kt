@@ -218,7 +218,10 @@ class ReaderModel(private val parts: AppParts, chapterId: Long) : ViewModel() {
 
     fun setAlerts(on: Boolean) {
         val s = series ?: return
-        parts.scope.launch { parts.library.setAlerts(s.id, on) }
+        parts.scope.launch {
+            parts.library.setAlerts(s.id, on)
+            if (on) parts.settings.updateData { it.copy(alerts = true) }
+        }
     }
 
     override fun onCleared() {

@@ -152,6 +152,12 @@ class Shell(private val nav: NavHostController?) {
         }
     }
 
+    /** Closes everything on top of the library. [openTab] would bring this very screen back, because tabs remember what was open in them. */
+    fun backToLibrary() {
+        hideSheet()
+        nav?.run { popBackStack(graph.findStartDestination().id, inclusive = false) }
+    }
+
     /** Opens a screen in place of the one on top. */
     fun swap(screen: Screen) {
         hideSheet()

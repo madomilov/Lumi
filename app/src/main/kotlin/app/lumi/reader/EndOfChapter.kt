@@ -1,5 +1,6 @@
 package app.lumi.reader
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lumi.data.wantsPerson
 import app.lumi.library.askWhereYouAre
 import androidx.compose.foundation.background
@@ -93,6 +94,8 @@ private fun Newest(model: ReaderModel, section: Section, prefs: ReaderSettings) 
     val shell = LocalShell.current
     val parts = LocalContext.current.lumi
     val series = model.series ?: return
+    val settings by parts.settings.data.collectAsStateWithLifecycle(null)
+    val alerts = series.alerts && settings?.alerts != false
     val finished = series.status == SManga.COMPLETED || series.status == SManga.PUBLISHING_FINISHED
     val left = model.chapters.count { !it.read && it.id != section.chapter.id }
     var inked by remember { mutableStateOf(false) }
@@ -118,13 +121,13 @@ private fun Newest(model: ReaderModel, section: Section, prefs: ReaderSettings) 
             when {
                 left > 0 -> "${count(left, "earlier chapter")} still to read."
                 finished -> "${series.title} ends here, after ${count(model.chapters.size, "chapter")}."
-                else -> listOfNotNull(every?.let { "$it." }, "Lumi will tell you when the next one lands.".takeIf { series.inLibrary && series.alerts }).joinToString(" ")
+                else -> listOfNotNull(every?.let { "$it." }, "Lumi will tell you when the next one lands.".takeIf { series.inLibrary && alerts && parts.alerts.allowed }).joinToString(" ")
             },
             front,
         )
-        if (!finished && series.inLibrary && !series.alerts) button("Tell me about new chapters", Icons.Bell) { model.setAlerts(true) }
+        if (!finished && series.inLibrary && !alerts) button("Tell me about new chapters", Icons.Bell) { model.setAlerts(true) }
         if (!series.inLibrary) button("Add to library", Icons.Plus) { shell.askWhereYouAre(parts, series.id) }
-        LinkButton("Back to library", { shell.openTab(Screen.Library) }, color = front)
+        LinkButton("Back to library", shell::backToLibrary, color = front)
     }
 }
 

@@ -47,7 +47,13 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
 
     fun alerts(s: Series) = run {
         library.setAlerts(s.id, !s.alerts)
-        shell.say(if (!s.alerts) "You'll get an alert for each new chapter." else "No alerts for this series.")
+        // Asking for alerts here only makes sense with the main switch in Settings on as well.
+        if (!s.alerts) parts.settings.updateData { it.copy(alerts = true) }
+        when {
+            s.alerts -> shell.say("No alerts for this series.")
+            parts.alerts.allowed -> shell.say("You'll get an alert for each new chapter.")
+            else -> shell.say("Android is blocking Lumi's alerts.", "Settings") { shell.open(Screen.Settings) }
+        }
     }
 
     fun remove(s: Series) = run {
