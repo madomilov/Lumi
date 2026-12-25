@@ -139,6 +139,9 @@ fun SettingsScreen() {
         })
         Row2("Restore from a backup", "Library, reading progress and settings", onClick = restore) { Icon(Icons.Next) }
 
+        SectionTitle("Library")
+        SwitchRow("Suggest series when I'm caught up", if (s.suggest) "From AniList, based on what you've read" else "Off", s.suggest, { on -> change { it.copy(suggest = on) } })
+
         SectionTitle("Reading")
         Row2("Reader settings", "Background, brightness, auto-scroll", onClick = { shell.showSheet { ReaderSettingsSheet() } }) { Icon(Icons.Next) }
         Box(Modifier.navigationBarsPadding().height(28.dp))

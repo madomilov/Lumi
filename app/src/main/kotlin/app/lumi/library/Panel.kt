@@ -5,7 +5,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -34,6 +38,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import app.lumi.data.Chapter
+import app.lumi.data.Series
 import app.lumi.data.SeriesCard
 import app.lumi.data.count
 import app.lumi.data.numberText
@@ -91,52 +96,24 @@ fun Panel(spec: PanelSpec<SeriesCard>, next: Chapter?, onOpen: () -> Unit, onHol
     val q = spec.quad
     val hero = spec.kind == PanelKind.Hero
     val ink = card.caughtUp
-    val corners = remember(q) { q.local }
-    val shape = remember(corners) { QuadShape(corners) }
-    val line = Lumi.colors.line
-    val (tl, tr, br, bl) = corners
+    val (tl, tr, br, bl) = q.local
     val left = maxOf(tl.x, bl.x)
-    // How far the lower edge rises above the panel's lowest point.
-    val rise = maxOf(br.y, bl.y) - minOf(br.y, bl.y)
     val say = when {
         card.fresh > 0 -> count(card.fresh, "new chapter")
         card.unread > 0 -> "${card.unread} to read"
         else -> "Caught up"
     }
 
-    Box(Modifier.at(q)) {
-        Box(
-            Modifier.fillMaxSize().sharedCover(s.id)
-                .drawWithContent {
-                    drawContent()
-                    drawPath(shape.path(density), line, style = Stroke(LumiShape.artLine.toPx(), join = StrokeJoin.Miter))
-                }
-                .clip(shape)
-                .combinedClickable(
-                    interactionSource = null, indication = null, role = Role.Button,
-                    onClickLabel = "Open", onLongClickLabel = "Options", onLongClick = onHold, onClick = onOpen,
-                )
-                .semantics { contentDescription = "${s.title}. $say" },
-        ) {
-            SeriesArt(s, Modifier.fillMaxSize(), if (ink) Drawn.Ink else Drawn.Colour, q.wide)
-            Shade(if (hero) .82f else .66f)
-        }
+    Framed(q, s, s.id, "${s.title}. $say", if (ink) Drawn.Ink else Drawn.Colour, hero, onOpen, onHold) {
         if (hero) {
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, bottom = (q.height - bl.y + 34).dp)) {
-                CoverTitle(s.title, 46f, (q.width * .72f).dp, (q.height * .3f).dp, Modifier.clearAndSetSemantics {})
-                ArtText(if (next != null) next.heading else if (ink) "All caught up" else "", 16f, Modifier.padding(top = 10.dp, bottom = 12.dp), 2)
+            HeroWords(q, s.title, next?.heading.orEmpty()) {
                 if (next != null) {
                     val word = if (next.started) "Continue" else "Read"
                     SlantButton("$word ${next.numberText ?: ""}".trim(), { onRead(next) }, icon = Icons.Play, kind = ButtonKind.White)
                 }
             }
         } else {
-            val room = minOf(q.width - left - 22, if (q.wide) q.width * .56f else q.width * .86f)
-            Column(
-                Modifier.align(Alignment.BottomStart).padding(start = (left + 11).dp, bottom = (rise + if (q.wide) 14 else 12).dp).clearAndSetSemantics {},
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                CoverTitle(s.title, if (q.wide) 36f else if (ink) 24f else 32f, room.dp, (q.height * if (q.wide) .5f else .36f).dp)
+            Words(q, s.title, if (ink) 24f else 32f) {
                 if (!ink && card.fresh == 0) ArtText("${card.unread} to read", 14f)
                 if (!ink && s.pinned) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -155,6 +132,96 @@ fun Panel(spec: PanelSpec<SeriesCard>, next: Chapter?, onOpen: () -> Unit, onHol
                 SpeechBubble("${card.fresh} new", place.clearAndSetSemantics {}.widthIn(min = 74.dp))
             }
         }
+    }
+}
+
+/** A series that Lumi suggests. [coverId] is the series page it opens to, once there is one. */
+@Composable
+fun IdeaPanel(spec: PanelSpec<Idea>, coverId: Long, onOpen: () -> Unit, onHold: () -> Unit, onAdd: () -> Unit, onSkip: () -> Unit) {
+    val s = spec.item.series
+    val q = spec.quad
+    val hero = spec.kind == PanelKind.Hero
+    val why = "Because you read ${spec.item.because}"
+    Framed(q, s, coverId, "${s.title}. Suggestion. $why", Drawn.Colour, hero, onOpen, onHold) {
+        if (hero) {
+            // A caption, in the corner where comics put them.
+            Box(
+                Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 14.dp, top = 70.dp)
+                    .background(Color.White).border(LumiShape.border, Ink).padding(start = 11.dp, end = 11.dp, top = 6.dp, bottom = 4.dp),
+            ) { Txt("You're caught up. Try this one?", Modifier.semantics { heading() }, anek(15f, 700, lineHeight = 1.25f), Ink) }
+            HeroWords(q, s.title, why) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SlantButton("Add", onAdd, icon = Icons.Plus, kind = ButtonKind.White)
+                    SlantButton("Not for me", onSkip, colours = Ink to Color.White)
+                }
+            }
+        } else {
+            Words(q, s.title, 32f) { ArtText(why, 14f, Modifier.widthIn(max = q.room.dp), 2) }
+        }
+    }
+}
+
+/** The art of a panel, cut to its shape. Its cover moves to the page of the series with [coverId]. */
+@Composable
+private fun Framed(
+    q: Quad, s: Series, coverId: Long, say: String, drawn: Drawn, hero: Boolean, onOpen: () -> Unit, onHold: () -> Unit,
+    words: @Composable BoxScope.() -> Unit,
+) {
+    val shape = remember(q) { QuadShape(q.local) }
+    val line = Lumi.colors.line
+    Box(Modifier.at(q)) {
+        Box(
+            Modifier.fillMaxSize().sharedCover(coverId)
+                .drawWithContent {
+                    drawContent()
+                    drawPath(shape.path(density), line, style = Stroke(LumiShape.artLine.toPx(), join = StrokeJoin.Miter))
+                }
+                .clip(shape)
+                .combinedClickable(
+                    interactionSource = null, indication = null, role = Role.Button,
+                    onClickLabel = "Open", onLongClickLabel = "Options", onLongClick = onHold, onClick = onOpen,
+                )
+                .semantics { contentDescription = say },
+        ) {
+            SeriesArt(s, Modifier.fillMaxSize(), drawn, q.wide)
+            Shade(if (hero) .82f else .66f)
+        }
+        words()
+    }
+}
+
+/** The title on the top panel, a line about it, and what can be done with it. */
+@Composable
+private fun BoxScope.HeroWords(q: Quad, title: String, text: String, buttons: @Composable () -> Unit) =
+    Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, bottom = (q.height - q.local[3].y + 34).dp)) {
+        CoverTitle(title, 46f, (q.width * .72f).dp, (q.height * .3f).dp, Modifier.clearAndSetSemantics {})
+        ArtText(text, 16f, Modifier.padding(top = 10.dp, bottom = 12.dp), 2)
+        buttons()
+    }
+
+/** Where the art's straight part starts on the left. */
+private val Quad.inner: Float get() = maxOf(local[0].x, local[3].x)
+/** How wide the words on a panel can be. */
+internal val Quad.room: Float
+    get() {
+        val (_, tr, br, _) = local
+        // The words are in the lower half, where a panel that leans to the left ends sooner than at the top.
+        val end = minOf((tr.x + br.x) / 2, br.x)
+        return minOf(end - inner - 19, if (wide) width * .56f else width * .86f)
+    }
+
+/** The title on any other panel, and small lines below it. */
+@Composable
+private fun BoxScope.Words(q: Quad, title: String, size: Float, lines: @Composable ColumnScope.() -> Unit) {
+    val (_, _, br, bl) = q.local
+    // How far the lower edge rises above the panel's lowest point.
+    val rise = maxOf(br.y, bl.y) - minOf(br.y, bl.y)
+    Column(
+        Modifier.align(Alignment.BottomStart).padding(start = (q.inner + 11).dp, bottom = (rise + if (q.wide) 14 else 12).dp).clearAndSetSemantics {},
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        CoverTitle(title, if (q.wide) 36f else size, q.room.dp, (q.height * if (q.wide) .5f else .36f).dp)
+        lines()
     }
 }
 

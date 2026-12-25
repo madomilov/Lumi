@@ -81,3 +81,14 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **Chapters come before the details** the first time a series loads. On many sites those are two requests.
 - **Searches are remembered for ten minutes**, and series you looked at stay loaded for a day. While you type on, results that still fit stay on the screen.
 - **No loading ahead** of series you haven't tapped. It would be faster still, but it sends sites many requests for nothing.
+
+## When you're caught up with everything
+
+- **Suggestions come from AniList's readers**, who say what goes with a series. Lumi sends AniList the titles in your library and nothing else, and never how far you are. You can switch suggestions off in Settings. The wide pictures still come from AniList then.
+- **Every series you read has one voice.** Otherwise Solo Leveling would decide everything. What several of your series agree on comes first, and one you barely started counts less.
+- **Only what one of your sources has.** Lumi searches up to four sources, the ones you use most first, and only in languages you already read. The title has to match exactly, so now and then it misses one that goes by another name.
+- **It looks when three or fewer chapters are left** in your whole library, so the suggestions are there when you finish. What it finds is kept for a week and also shows without internet.
+- **Novels and adult series** are never suggested.
+- **"Not for me"** is for good, but you can undo it right away. It's part of your backup.
+- **The library stays at the top** when the panels change places. Before, it could jump down along with the series you had just finished.
+- **Long titles** now stay inside narrow panels.

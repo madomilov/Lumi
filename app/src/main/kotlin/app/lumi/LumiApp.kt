@@ -11,7 +11,14 @@ import app.lumi.engine.SourceLists
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
+import app.lumi.data.AniList
 import app.lumi.data.Banners
+import app.lumi.downloads.Connection
+import app.lumi.downloads.connection
+import app.lumi.library.Ideas
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import java.io.File
 import app.lumi.data.LibraryRepository
 import app.lumi.data.LumiDatabase
 import app.lumi.data.PageStore
@@ -76,10 +83,17 @@ class AppParts(val app: Application) {
     val checker = UpdateChecker(database, library, sources, settings)
     val alerts = Alerts(app)
     val downloads = Downloads(app, database, pages, sources, settings, scope)
+    private val aniList = AniList(network.client)
+    val ideas = Ideas(
+        database, settings, aniList, turns, File(app.filesDir, "ideas.json"),
+        sources = sources.entries.filterNotNull().map { all -> all.filter { it.on }.map { it.source } },
+        online = connection(app).map { it != Connection.None },
+    )
     val backups = Backups(app, database, settings, sources, downloads)
 
     init {
-        Banners(database, network.client).start(scope)
+        Banners(database, aniList).start(scope)
+        ideas.start(scope)
         downloads.start()
         CheckWorker.start(this)
         BackupWorker.start(this)

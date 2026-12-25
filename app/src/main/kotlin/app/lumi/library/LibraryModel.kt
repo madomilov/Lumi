@@ -1,5 +1,6 @@
 package app.lumi.library
 
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lumi.AppParts
@@ -14,9 +15,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class LibraryModel(parts: AppParts) : ViewModel() {
+class LibraryModel(private val parts: AppParts) : ViewModel() {
     /** Null until the first answer. */
     val cards: StateFlow<List<SeriesCard>?> = parts.library.library().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -26,6 +28,20 @@ class LibraryModel(parts: AppParts) : ViewModel() {
     val next: StateFlow<Chapter?> = hero
         .flatMapLatest { id -> if (id == null) flowOf(null) else parts.library.chapters(id).map { it.nextUp() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val ideas = parts.ideas.now
+
+    /** The series that were made from suggestions, by the suggestion's id. */
+    val opened = mutableStateMapOf<Long, Long>()
+
+    /** Saves a suggestion as a series, so that it can be opened or added. */
+    fun open(idea: Idea, then: (seriesId: Long) -> Unit) {
+        viewModelScope.launch {
+            val id = parts.library.open(idea.series)
+            opened[idea.id] = id
+            then(id)
+        }
+    }
 
     fun showOnTop(seriesId: Long?) {
         hero.value = seriesId

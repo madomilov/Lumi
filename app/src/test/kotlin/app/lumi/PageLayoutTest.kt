@@ -1,7 +1,11 @@
 package app.lumi
 
+import app.lumi.data.Series
+import app.lumi.library.Idea
 import app.lumi.library.PanelKind
+import app.lumi.library.layOutIdeas
 import app.lumi.library.layOutLibrary
+import app.lumi.library.room
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,6 +33,17 @@ class PageLayoutTest {
         }
     }
 
+    @Test fun wordsStayInsideLeaningPanels() {
+        val p = page(List(9) { S(it, 3) } + List(9) { S(100 + it, 0) })
+        (p.lit + p.ink).flatMap { it.panels }.filter { it.kind != PanelKind.Hero }.forEach {
+            val (tl, tr, br, bl) = it.quad.local
+            val from = maxOf(tl.x, bl.x) + 11
+            assertTrue(it.quad.room > 60f)
+            // Both at the middle of the panel and at its lower edge.
+            assertTrue(from + it.quad.room <= minOf((tr.x + br.x) / 2, br.x) - 7.9f)
+        }
+    }
+
     @Test fun theLastOneReadThatHasMoreIsOnTop() {
         val p = page(listOf(S(1, 0), S(2, 5, begun = false), S(3, 5), S(4, 1, fresh = 1)))
         assertEquals(3, p.lit[0].panels[0].item.name)
@@ -38,9 +53,18 @@ class PageLayoutTest {
         assertEquals(listOf(1), p.ink.flatMap { r -> r.panels.map { it.item.name } })
     }
 
-    @Test fun onlyCaughtUpSeriesStillFillTheTop() {
+    @Test fun withEverythingReadNoneOfThemStaysOnTop() {
         val p = page(listOf(S(1, 0), S(2, 0)))
-        assertEquals(1, p.lit.single().panels.single().item.name)
-        assertEquals(2, p.ink.single().panels.single().item.name)
+        assertEquals(emptyList<Any>(), p.lit)
+        assertEquals(listOf(1, 2), p.ink.single().panels.map { it.item.name })
+        assertEquals(0f, p.overhang)
+    }
+
+    @Test fun suggestionsAreCutLikeTheRestOfThePage() {
+        fun rows(n: Int) = layOutIdeas(List(n) { Idea(it + 1L, Series(sourceId = 1, url = "$it", title = "$it"), "Rust") }, 360f, 700f).lit.map { r -> r.panels.map { it.kind } }
+        assertEquals(emptyList<Any>(), rows(0))
+        assertEquals(listOf(listOf(PanelKind.Hero)), rows(1))
+        assertEquals(listOf(listOf(PanelKind.Hero), listOf(PanelKind.Wide)), rows(2))
+        assertEquals(listOf(listOf(PanelKind.Hero), listOf(PanelKind.Pair, PanelKind.Pair)), rows(3))
     }
 }

@@ -141,7 +141,8 @@ fun CoverTitle(text: String, size: Float, width: Dp, height: Dp, modifier: Modif
         val h = with(density) { height.roundToPx() }
         generateSequence(size) { it - 1f }.takeWhile { it > SMALLEST }.firstOrNull {
             val l = measurer.measure(text, style(it), maxLines = maxLines, constraints = Constraints(maxWidth = w))
-            !l.hasVisualOverflow && l.size.height <= h && (0 until l.lineCount - 1).all { line -> text[l.getLineEnd(line) - 1].let { c -> !c.isLetterOrDigit() } }
+            // A line can run past its box without that counting as overflow.
+            !l.hasVisualOverflow && l.size.height <= h && (0 until l.lineCount).all { line -> l.getLineRight(line) <= w } && (0 until l.lineCount - 1).all { line -> text[l.getLineEnd(line) - 1].let { c -> !c.isLetterOrDigit() } }
         } ?: SMALLEST
     }
     val edge = with(density) { (fits * .17f).coerceIn(3.2f, 7f).dp.toPx() }

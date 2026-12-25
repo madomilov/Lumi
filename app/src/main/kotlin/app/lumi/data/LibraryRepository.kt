@@ -48,12 +48,13 @@ class LibraryRepository(
     suspend fun chaptersOnce(seriesId: Long): List<Chapter> = chapterDao.of(seriesId)
 
     /** Saves a search result so its page can open. Returns its id. Keeps what's already known about it. */
-    suspend fun open(source: Source, found: SManga): Long = db.withTransaction {
-        val known = seriesDao.get(source.id, found.url)
+    suspend fun open(source: Source, found: SManga): Long = open(source.toSeries(found))
+
+    /** The same for a series that isn't saved yet, such as a suggestion. */
+    suspend fun open(found: Series): Long = db.withTransaction {
+        val known = seriesDao.get(found.sourceId, found.url)
         if (known != null) return@withTransaction known.id
-        val id = seriesDao.insert(
-            Series(sourceId = source.id, url = found.url, title = "").withDetails(found, first = true),
-        )
+        val id = seriesDao.insert(found.copy(id = 0))
         // The ones from today stay, so going back to one shows its chapters at once.
         seriesDao.deleteLeftovers(loading.keys.toList() + id, before = System.currentTimeMillis() - 24 * 3_600_000L)
         id
@@ -330,6 +331,9 @@ private fun SManga.saysMoreThan(known: Series) =
         .any { (new, old) -> !new.isNullOrBlank() && new.trim() != old } || status != 0 && status != known.status
 
 /** Sources often leave fields out, and even crash on reading a title that was never set. Keep what we had. */
+/** What a search found, as a series that isn't saved yet. */
+fun Source.toSeries(found: SManga) = Series(sourceId = id, url = found.url, title = "").withDetails(found, first = true)
+
 private fun Series.withDetails(m: SManga, first: Boolean): Series {
     val name = runCatching { m.title }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
     return copy(

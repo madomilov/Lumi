@@ -27,6 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -100,8 +103,22 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
         val width = maxWidth.value
         val height = maxHeight.value
         val page = remember(cards, width, height) { layOutLibrary(cards, width, height, { it.unread }, { it.fresh }, { it.begun }) }
-        val hero = page.lit.first().panels.first().item
-        LaunchedEffect(hero.series.id) { model.showOnTop(hero.series.id) }
+        val hero = page.lit.firstOrNull()?.panels?.first()?.item
+        LaunchedEffect(hero?.series?.id) { model.showOnTop(hero?.series?.id) }
+        // Everything is read, so suggestions get the space at the top.
+        val now by model.ideas.collectAsStateWithLifecycle()
+        val found = now?.ideas.orEmpty().take(Ideas.SHOWN)
+        val ideas = remember(found, width, height) { layOutIdeas(found, width, height) }
+        val art by rememberUpdatedState(hero != null || found.isNotEmpty())
+
+        // A list follows the panel it showed first when that moves. At the top of the page, the top is what matters.
+        val drawn = remember { arrayOfNulls<Any>(1) }
+        SideEffect {
+            if (drawn[0] != page to ideas) {
+                drawn[0] = page to ideas
+                Snapshot.withoutReadObservation { if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0, list.firstVisibleItemScrollOffset) }
+            }
+        }
 
         @Composable
         fun RowOf(row: PageRow<SeriesCard>) = Box(Modifier.fillMaxWidth().height(row.height.dp)) {
@@ -126,9 +143,27 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
             list,
             contentPadding = PaddingValues(top = HANG.dp, bottom = (HANG + 10).dp),
         ) {
-            items(page.lit, key = { it.panels.first().item.series.id }) { RowOf(it) }
-            item(key = "caught up") { CaughtUpHead(page.ink.isNotEmpty() || hero.caughtUp, page.overhang) }
-            items(page.ink, key = { it.panels.first().item.series.id }) { RowOf(it) }
+            items(page.lit, key = { "lit ${it.panels.first().item.series.id}" }) { RowOf(it) }
+            if (hero == null) {
+                items(ideas.lit, key = { "idea ${it.panels.first().item.id}" }) { row ->
+                    Box(Modifier.fillMaxWidth().height(row.height.dp)) {
+                        row.panels.forEach { p ->
+                            val idea = p.item
+                            val add = { model.open(idea) { id -> shell.askWhereYouAre(parts, id) } }
+                            IdeaPanel(
+                                p, model.opened[idea.id] ?: -idea.id,
+                                onOpen = { model.open(idea) { id -> shell.open(Screen.Series(id)) } },
+                                onHold = { act.ideaMenu(idea, add) },
+                                onAdd = add,
+                                onSkip = { act.skip(idea) },
+                            )
+                        }
+                    }
+                }
+                if (found.isEmpty()) item(key = "nothing left") { NothingLeft(now?.looking == true) }
+            }
+            item(key = "caught up") { CaughtUpHead(page.ink.isNotEmpty(), if (hero == null) ideas.overhang else page.overhang) }
+            items(page.ink, key = { "ink ${it.panels.first().item.series.id}" }) { RowOf(it) }
         }
         Header(Modifier.layout { measurable, limits ->
             // Scrolls away with the page.
@@ -136,7 +171,7 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
             val up = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else Int.MAX_VALUE / 2
             layout(content.width, content.height) { if (up < 2 * content.height) content.place(0, -up) }
         })
-        StatusStrip { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 380 * list.density() }
+        StatusStrip { art && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 380 * list.density() }
     }
 }
 
@@ -151,6 +186,20 @@ private fun Header(modifier: Modifier = Modifier) = Row(
     val shell = LocalShell.current
     NameMark()
     BoxButton(Icons.Settings, "Settings", { shell.open(Screen.Settings) })
+}
+
+/** Everything is read, and there's nothing to suggest. */
+@Composable
+private fun NothingLeft(looking: Boolean) {
+    val shell = LocalShell.current
+    // The sketch leaves room at the top for the header, like the page it stands for.
+    Column(Modifier.statusBarsPadding()) {
+        EmptyPage(
+            blankPage, "You're caught up with everything",
+            if (looking) "Looking for something you might like." else "The next new chapter goes here, in full colour.",
+            wide = true,
+        ) { SlantButton("Find a series", { shell.openTab(Screen.Search) }, icon = Icons.Search) }
+    }
 }
 
 @Composable

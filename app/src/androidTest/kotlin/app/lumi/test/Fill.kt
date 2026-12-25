@@ -71,4 +71,24 @@ class Fill {
             })
         }
     }
+
+    /** Popular series, all read. The pretend site has some others, so that there's something to suggest. */
+    @Test fun finished() = runBlocking<Unit> {
+        val source = parts.sources.entries.first { !it.isNullOrEmpty() }!!.first().source
+        val query = "query { Page(perPage: 40) { media(type: MANGA, countryOfOrigin: KR, format_not: NOVEL, isAdult: false, sort: POPULARITY_DESC) { title { english romaji } coverImage { extraLarge } } } }"
+        val request = Request.Builder().url("https://graphql.anilist.co")
+            .post(kotlinx.serialization.json.JsonObject(mapOf("query" to kotlinx.serialization.json.JsonPrimitive(query))).toString().toRequestBody("application/json".toMediaType())).build()
+        val media = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            parts.network.client.newCall(request).execute().use { Json.parseToJsonElement(it.body.string()) }
+        }.jsonObject.getValue("data").jsonObject.getValue("Page").jsonObject.getValue("media").jsonArray.map { it.jsonObject }
+        fun title(m: kotlinx.serialization.json.JsonObject) = m.getValue("title").jsonObject.let { t -> (t["english"].takeIf { it !is JsonNull } ?: t["romaji"])!!.jsonPrimitive.content }
+        val (mine, others) = media.withIndex().partition { it.index < 16 && it.index % 2 == 0 }
+        java.io.File(parts.app.filesDir, "test-extra").writeText(others.joinToString("\n") { title(it.value) })
+        for ((i, m) in mine) {
+            val now = System.currentTimeMillis() - i * 60_000
+            val cover = m.getValue("coverImage").jsonObject.getValue("extraLarge").jsonPrimitive.content
+            val id = db.series().insert(Series(sourceId = source.id, url = "finished-$i", title = title(m), coverUrl = cover, inLibrary = true, addedAt = now, lastReadAt = now, checkedAt = now, status = 2))
+            db.chapters().insert(List(40) { c -> Chapter(seriesId = id, url = "$i-$c", name = "Chapter ${c + 1}", number = c + 1f, position = c, uploadedAt = now - (40 - c) * 7 * 86_400_000L, read = true) })
+        }
+    }
 }

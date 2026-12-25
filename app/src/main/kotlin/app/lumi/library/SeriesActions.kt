@@ -99,6 +99,20 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
         }
     }
 
+    /** Doesn't suggest it again. */
+    fun skip(idea: Idea) = run {
+        parts.settings.updateData { it.copy(notForMe = it.notForMe + idea.id) }
+        shell.say("${idea.series.title} won't be suggested again.", "Undo") { run { parts.settings.updateData { it.copy(notForMe = it.notForMe - idea.id) } } }
+    }
+
+    /** Held a suggestion. */
+    fun ideaMenu(idea: Idea, onAdd: () -> Unit) = shell.showSheet {
+        SheetTitle(idea.series.title)
+        Txt("Suggested because you read ${idea.because}.", Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 8.dp), color = Lumi.colors.ink2)
+        Row2("Add to library", null, icon = Icons.Plus, onClick = onAdd)
+        Row2("Not for me", "It won't be suggested again", icon = Icons.Close, onClick = { skip(idea) })
+    }
+
     /** The three dots on a series page. */
     fun seriesMenu(s: Series, unread: Int, bytes: Long) = shell.showSheet {
         SheetTitle(s.title)

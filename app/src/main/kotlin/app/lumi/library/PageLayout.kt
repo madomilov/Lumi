@@ -67,7 +67,7 @@ class PanelSpec<T>(val item: T, val kind: PanelKind, val quad: Quad, val bubbleL
 
 class PageRow<T>(val height: Float, val panels: List<PanelSpec<T>>)
 
-/** The whole library: the panels with something to read, and the ones that are caught up. */
+/** The whole library: the panels with something to read, and the ones that are caught up. [lit] is empty when everything is read. */
 class LibraryPage<T>(val lit: List<PageRow<T>>, val ink: List<PageRow<T>>) {
     /** How far the last row of [lit] hangs below its own height. */
     var overhang = 0f
@@ -81,12 +81,16 @@ class LibraryPage<T>(val lit: List<PageRow<T>>, val ink: List<PageRow<T>>) {
 fun <T> layOutLibrary(items: List<T>, width: Float, tall: Float, unread: (T) -> Int, fresh: (T) -> Int, begun: (T) -> Boolean): LibraryPage<T> {
     if (items.isEmpty()) return LibraryPage(emptyList(), emptyList())
     val some = items.filter { unread(it) > 0 }
-    val hero = some.find(begun) ?: some.firstOrNull() ?: items.first()
+    val hero = some.find(begun) ?: some.firstOrNull()
     val rest = some.filter { it !== hero }.sortedByDescending { fresh(it) > 0 }
-    val done = items.filter { it !== hero && unread(it) == 0 }
+    val done = items.filter { unread(it) == 0 }
 
-    val specs = mutableListOf(RowSpec((tall * .58f).coerceIn(430f, 500f), 1, 22f))
-    val kinds = mutableListOf(listOf(hero to PanelKind.Hero))
+    val specs = mutableListOf<RowSpec>()
+    val kinds = mutableListOf<List<Pair<T, PanelKind>>>()
+    if (hero != null) {
+        specs += RowSpec((tall * .58f).coerceIn(430f, 500f), 1, 22f)
+        kinds += listOf(hero to PanelKind.Hero)
+    }
     var i = 0
     var k = 0
     while (i < rest.size) {
@@ -121,5 +125,8 @@ fun <T> layOutLibrary(items: List<T>, width: Float, tall: Float, unread: (T) -> 
     }
     var next = 0
     val ink = cutPage(width, inkSpecs).mapIndexed { r, quads -> PageRow(inkSpecs[r].height, quads.map { PanelSpec(done[next++], PanelKind.Ink, it) }) }
-    return LibraryPage(lit, ink).also { it.overhang = abs(specs.last().skew) }
+    return LibraryPage(lit, ink).also { it.overhang = abs(specs.lastOrNull()?.skew ?: 0f) }
 }
+
+/** Suggestions take the place of the panels with something to read, and are cut the same way. */
+fun layOutIdeas(ideas: List<Idea>, width: Float, tall: Float): LibraryPage<Idea> = layOutLibrary(ideas, width, tall, { 1 }, { 0 }, { false })

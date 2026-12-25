@@ -17,7 +17,7 @@ class TestSeries(val id: Int, val title: String, val author: String, val about: 
  * A pretend site. Every request to [HOST] is answered here, after a short wait like a real one.
  *
  * To make it publish new chapters, put a file called test-releases in the app's own folder, with lines
- * such as "6 2": two more chapters for series 6.
+ * such as "6 2": two more chapters for series 6. A file called test-extra has titles of more series, one per line.
  */
 class TestSite(private val prefix: String, private val listed: List<TestSeries>, private val waitMs: Long = 250) : Interceptor {
 
@@ -25,7 +25,9 @@ class TestSite(private val prefix: String, private val listed: List<TestSeries>,
         get() {
             val file = File(Injekt.get<Application>().filesDir, "test-releases")
             val more = if (file.exists()) file.readLines().map { it.trim().split(' ') }.filter { it.size == 2 }.associate { (id, n) -> id.toInt() to n.toInt() } else emptyMap()
-            return listed.map { s -> TestSeries(s.id, s.title, s.author, s.about, s.chapters + (more[s.id] ?: 0), s.finished) }
+            val extra = File(Injekt.get<Application>().filesDir, "test-extra").takeIf { it.exists() }?.readLines().orEmpty()
+                .mapIndexed { i, title -> TestSeries(100 + i, title, "Nobody", "Only here to be found.", 12 + i) }
+            return (listed + extra).map { s -> TestSeries(s.id, s.title, s.author, s.about, s.chapters + (more[s.id] ?: 0), s.finished) }
         }
 
     override fun intercept(chain: Interceptor.Chain): Response {

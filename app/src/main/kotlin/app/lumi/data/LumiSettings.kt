@@ -48,6 +48,10 @@ data class LumiSettings(
     val sourcesOff: Set<Long> = emptySet(),
     /** Links the user added that list sources to pick from. */
     val sourceLists: List<String> = emptyList(),
+    /** Suggests series once everything is read. */
+    val suggest: Boolean = true,
+    /** What the user doesn't want suggested again, by AniList's ids. */
+    val notForMe: Set<Long> = emptySet(),
 )
 
 @Serializable
