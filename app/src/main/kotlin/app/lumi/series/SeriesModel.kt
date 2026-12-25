@@ -28,16 +28,18 @@ class SeriesModel(private val parts: AppParts, private val id: Long) : ViewModel
 
     init {
         viewModelScope.launch { parts.visited.collect { if (it == series.value?.sourceId) refresh() } }
-        refresh()
+        load { parts.library.refreshIfOld(id) }
     }
 
-    fun refresh() {
+    fun refresh() = load { parts.library.refresh(id) }
+
+    private fun load(ask: suspend () -> Unit) {
         if (loading) return
         loading = true
         problem = null
         viewModelScope.launch {
             try {
-                parts.library.refresh(id)
+                ask()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

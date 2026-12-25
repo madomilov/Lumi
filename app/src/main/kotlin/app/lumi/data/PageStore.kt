@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import android.graphics.BitmapFactory
 import android.content.Context
+import app.lumi.engine.Turns
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -72,6 +73,7 @@ class PageStore(
     private val context: Context,
     private val db: LumiDatabase,
     private val sourceOf: suspend (Long) -> Source?,
+    private val turns: Turns,
 ) {
     private val downloads = File(context.filesDir, "chapters")
     private val cache = File(context.cacheDir, "pages")
@@ -99,12 +101,12 @@ class PageStore(
     suspend fun fetchable(chapter: Chapter, folder: File): List<ChapterPage> {
         val series = db.series().get(chapter.seriesId) ?: throw IOException("This series is gone.")
         val source = sourceOf(series.sourceId) ?: throw SourceMissing()
-        val list = source.getPageList(chapter.toSource())
+        val list = turns.now(source.id) { source.getPageList(chapter.toSource()) }
         if (list.isEmpty()) throw IOException("The source has no pages for this chapter.")
         return list.mapIndexed { i, page ->
             val file = File(folder, "%04d".format(i))
             ChapterPage(i, if (file.length() > 0) PageState.Ready(file) else PageState.Waiting) { report ->
-                fetch(source as? HttpSource, page, file, report)
+                turns.now(source.id) { fetch(source as? HttpSource, page, file, report) }
                 file
             }
         }
@@ -146,7 +148,7 @@ class PageStore(
         val seen = File(cache, "${chapter.id}")
         val series = db.series().get(chapter.seriesId) ?: throw IOException("This series is gone.")
         val source = sourceOf(series.sourceId) ?: throw SourceMissing()
-        val pages = source.getPageList(chapter.toSource())
+        val pages = turns.later(source.id) { source.getPageList(chapter.toSource()) }
         if (pages.isEmpty()) throw IOException("The source has no pages for this chapter.")
         // Pages of an older version of this chapter would end up behind the new ones.
         folder.listFiles().orEmpty().filter { (it.name.toIntOrNull() ?: Int.MAX_VALUE) >= pages.size }.forEach { it.delete() }
@@ -164,7 +166,7 @@ class PageStore(
                             had.copyTo(part, overwrite = true)
                             part.renameTo(file)
                         }
-                        if (file.length() == 0L) fetchPatiently(source as? HttpSource, page, file)
+                        if (file.length() == 0L) fetchPatiently(source, page, file)
                         if (!isImage(file)) {
                             file.delete()
                             throw NotAnImage()
@@ -178,15 +180,16 @@ class PageStore(
     }
 
     /** One dropped connection in a chapter of fifty pages is normal. */
-    private suspend fun fetchPatiently(source: HttpSource?, page: Page, file: File) {
+    private suspend fun fetchPatiently(source: Source, page: Page, file: File) {
+        suspend fun once() = turns.later(source.id) { fetch(source as? HttpSource, page, file) {} }
         for (wait in listOf(1_000L, 3_000L)) {
             try {
-                return fetch(source, page, file) {}
+                return once()
             } catch (e: IOException) {
                 delay(wait)
             }
         }
-        fetch(source, page, file) {}
+        once()
     }
 
     /** Some sites answer with a web page that says no, as if it were the image. */

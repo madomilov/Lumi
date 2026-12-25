@@ -20,6 +20,7 @@ import app.lumi.data.settingsStore
 import app.lumi.engine.PluginHost
 import app.lumi.engine.SourceImage
 import app.lumi.engine.SourceManager
+import app.lumi.engine.Turns
 import app.lumi.updates.UpdateChecker
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -44,7 +45,7 @@ class LumiApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
         .components {
             add(SourceImage.Key())
-            add(SourceImage.Factory(parts.network, parts.sources::get))
+            add(SourceImage.Factory(parts.network, parts.sources::get, parts.turns))
             add(OkHttpNetworkFetcherFactory(callFactory = { parts.network.client }))
         }
         .crossfade(false)
@@ -69,8 +70,9 @@ class AppParts(val app: Application) {
 
     /** Sources whose website the user just visited, so that whatever failed can try again. */
     val visited = MutableSharedFlow<Long>(extraBufferCapacity = 4)
-    val pages = PageStore(app, database, sources::get)
-    val library = LibraryRepository(database, sources::get, pages::moveDownload)
+    val turns = Turns()
+    val pages = PageStore(app, database, sources::get, turns)
+    val library = LibraryRepository(database, sources::get, pages::moveDownload, turns)
     val checker = UpdateChecker(database, library, sources, settings)
     val alerts = Alerts(app)
     val downloads = Downloads(app, database, pages, sources, settings, scope)

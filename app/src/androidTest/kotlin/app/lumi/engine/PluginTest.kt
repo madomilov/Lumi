@@ -72,8 +72,9 @@ class PluginTest {
         assertEquals(1, source.getSearchManga(1, search, FilterList()).mangas.size)
 
         val db = Room.inMemoryDatabaseBuilder(app, LumiDatabase::class.java).build()
-        val library = LibraryRepository(db, { source }, { _, _ -> false })
-        val pages = PageStore(context, db) { source }
+        val turns = Turns()
+        val library = LibraryRepository(db, { source }, { _, _ -> false }, turns)
+        val pages = PageStore(context, db, { source }, turns)
 
         val id = library.open(source, popular.mangas.first())
         assertEquals("nothing is new the first time", 0, library.refresh(id).size)

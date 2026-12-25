@@ -53,6 +53,8 @@ fun List<Found>.together(): List<Match> = groupBy { f -> Banners.plain(f.title).
     // One source can have two different works with the same title.
     .flatMap { same -> if (same.distinctBy { it.source.id }.size == same.size) listOf(Match(same)) else same.map { Match(listOf(it)) } }
 
+private fun String.has(text: String) = Banners.plain(text).let { it.isNotEmpty() && it in Banners.plain(this) }
+
 fun String.sameTitle(other: String) = Banners.plain(this).let { it.isNotEmpty() && it == Banners.plain(other) }
 
 class SearchModel(private val parts: AppParts) : ViewModel() {
@@ -83,7 +85,10 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
     val inLibrary: StateFlow<Set<String>> = library.map { all -> all.mapTo(HashSet()) { "${it.series.sourceId} ${it.series.url}" } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    private val answers = Answers()
     private var job: Job? = null
+    /** What the sources were asked for last. */
+    private var asked: String? = null
     private var on: List<Source> = emptyList()
 
     init {
@@ -94,6 +99,7 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
                 if (now.map { it.id } != on.map { it.id }) {
                     on = now
                     if (only !in now.map { it.id }) only = null
+                    asked = null
                     run(wait = 0)
                 }
             }
@@ -101,15 +107,18 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
     }
 
     fun type(text: String) {
-        val same = text.trim() == query.trim()
+        val before = query.trim()
         query = text
-        if (!same) run(wait = 350)
+        // One or two letters are rarely all of it. Asking for them only keeps the sources busy.
+        if (text.trim() != before) run(wait = if (text.trim().length in 1..2) 700 else 350, before)
     }
 
     fun search(text: String = query) {
+        val before = query.trim()
         query = text
         remember()
-        run(wait = 0)
+        // The keyboard's search button often comes after the search has started already.
+        if (asked == text.trim()) results.filter { it.problem != null }.forEach { retry(it.source) } else run(wait = 0, before)
     }
 
     fun filter(source: Long?) {
@@ -126,29 +135,47 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
         if (text.length > 1) viewModelScope.launch { parts.database.searches().save(PastSearch(text, System.currentTimeMillis())) }
     }
 
-    private fun run(wait: Long) {
+    /** [before] is the search that's on the screen. */
+    private fun run(wait: Long, before: String = "") {
         job?.cancel()
+        asked = null
+        showFailed = false
         val text = query.trim()
+        val shown = results.associate { it.source.id to it.found }
+        results = on.map { source ->
+            val known = answers.of(source.id, text)
+            // While the source looks, what's there already and still fits stays.
+            val fits = if (before.isEmpty() || !text.startsWith(before, ignoreCase = true)) emptyList() else shown[source.id].orEmpty().filter { it.title.has(text) }
+            if (known != null) SourceSearch(source, busy = false, found = known) else SourceSearch(source, found = fits)
+        }
+        val open = results.filter { it.busy }.map { it.source }
+        if (open.isEmpty()) {
+            asked = text
+            return
+        }
         job = viewModelScope.launch {
             delay(wait)
-            showFailed = false
-            results = on.map { SourceSearch(it) }
-            on.forEach { launch { ask(it, text) } }
+            asked = text
+            open.forEach { launch { ask(it, text) } }
         }
     }
 
     private suspend fun ask(source: Source, text: String) {
         val answer = try {
-            val page = withContext(Dispatchers.IO) {
-                withTimeout(45_000) {
-                    when {
-                        text.isNotEmpty() -> source.getSearchManga(1, text, source.getFilterList())
-                        source.supportsLatest -> source.getLatestUpdates(1)
-                        else -> source.getPopularManga(1)
+            val page = parts.turns.now(source.id) {
+                withContext(Dispatchers.IO) {
+                    withTimeout(45_000) {
+                        when {
+                            text.isNotEmpty() -> source.getSearchManga(1, text, source.getFilterList())
+                            source.supportsLatest -> source.getLatestUpdates(1)
+                            else -> source.getPopularManga(1)
+                        }
                     }
                 }
             }
-            SourceSearch(source, busy = false, found = page.mangas.map { Found(source, it) }.distinctBy { it.key })
+            val found = page.mangas.map { Found(source, it) }.distinctBy { it.key }
+            answers.keep(source.id, text, found)
+            SourceSearch(source, busy = false, found = found)
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             SourceSearch(source, busy = false, problem = "It took too long to answer.")
         } catch (e: CancellationException) {

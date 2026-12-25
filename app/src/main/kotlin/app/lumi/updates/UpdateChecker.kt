@@ -11,7 +11,6 @@ import app.lumi.data.short
 import app.lumi.engine.SourceManager
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -20,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
 
 /** Asks every source for new chapters of the series in the library. */
 class UpdateChecker(
@@ -59,11 +57,9 @@ class UpdateChecker(
         var failures = 0
         for (s in series) {
             try {
-                val new = withTimeout(60_000) { library.refresh(s.id) }
+                val new = library.refresh(s.id, quiet = true)
                 if (new.isNotEmpty()) found += Found(s, new)
                 failures = 0
-            } catch (e: TimeoutCancellationException) {
-                failures++
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

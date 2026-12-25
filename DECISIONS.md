@@ -73,3 +73,11 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - Turning alerts on for one series also turns on the main switch in Settings. If Android blocks Lumi's alerts, Lumi says so instead of promising one.
 - When you add a source from a file, the file picker opens in Downloads.
 - For now the app is signed with the key of the PC it was built on. Before friends get it, it needs a key of its own. Changing the key means installing Lumi again and restoring a backup.
+
+## After your first day with it
+
+- **What you tap goes first.** Most sources allow two or three requests a second and count covers and pages too. Chapters and searches no longer wait behind covers and downloads: at most three covers or two downloads from the same source are ahead of you. The limits themselves stay, because sites block apps that ignore them.
+- **"Where are you?"** has the number field and the keyboard before the chapters are there. If you tap Add early, Lumi adds it once they arrive.
+- **Chapters come before the details** the first time a series loads. On many sites those are two requests.
+- **Searches are remembered for ten minutes**, and series you looked at stay loaded for a day. While you type on, results that still fit stay on the screen.
+- **No loading ahead** of series you haven't tapped. It would be faster still, but it sends sites many requests for nothing.

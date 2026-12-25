@@ -75,6 +75,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -371,6 +372,9 @@ private fun SheetHost(shell: Shell) {
     var shown by remember { mutableStateOf(content) }
     if (content != null) shown = content
     BackHandler(content != null) { shell.hideSheet() }
+    // The keyboard goes with the sheet it was for.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(content == null) { if (content == null && shown != null) focus.clearFocus() }
     val time = if (Lumi.calm) 0 else LumiMotion.SHEET
 
     AnimatedVisibility(content != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {

@@ -48,7 +48,7 @@ private fun ColumnScope.LoadFrom(parts: AppParts, shell: Shell, series: Series) 
             launch {
                 copies[source.id] = few.withPermit {
                     try {
-                        val found = withContext(Dispatchers.IO) { withTimeout(30_000) { source.getSearchManga(1, series.title, source.getFilterList()) } }.mangas
+                        val found = parts.turns.now(source.id) { withContext(Dispatchers.IO) { withTimeout(30_000) { source.getSearchManga(1, series.title, source.getFilterList()) } } }.mangas
                         val same = found.find { Banners.plain(it.title) == wanted }
                         val close = same ?: found.firstOrNull()
                         when {

@@ -3,6 +3,7 @@ package app.lumi.engine
 import coil3.ImageLoader
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
+import coil3.disk.DiskCache
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
@@ -24,7 +25,11 @@ data class SourceImage(val sourceId: Long, val url: String) {
         override fun key(data: SourceImage, options: Options) = data.url
     }
 
-    class Factory(private val network: NetworkHelper, private val sourceOf: suspend (Long) -> Source?) : Fetcher.Factory<SourceImage> {
+    class Factory(
+        private val network: NetworkHelper,
+        private val sourceOf: suspend (Long) -> Source?,
+        private val turns: Turns,
+    ) : Fetcher.Factory<SourceImage> {
         override fun create(data: SourceImage, options: Options, imageLoader: ImageLoader) = Fetcher {
             withContext(Dispatchers.IO) { fetch(data, options, imageLoader) }
         }
@@ -34,6 +39,10 @@ data class SourceImage(val sourceId: Long, val url: String) {
             disk?.openSnapshot(image.url)?.let { saved ->
                 return SourceFetchResult(ImageSource(saved.data, disk.fileSystem, image.url, saved), null, DataSource.DISK)
             }
+            return turns.soon(image.sourceId) { load(image, options, disk) }
+        }
+
+        private suspend fun load(image: SourceImage, options: Options, disk: DiskCache?): FetchResult {
             val source = sourceOf(image.sourceId) as? HttpSource
             val request = GET(image.url, source?.headers ?: Headers.headersOf("User-Agent", network.defaultUserAgentProvider()))
             return (source?.client ?: network.client).newCall(request).awaitSuccess().use { response ->

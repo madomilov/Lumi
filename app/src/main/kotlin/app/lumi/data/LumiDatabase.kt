@@ -93,9 +93,9 @@ interface SeriesDao {
     @Query("DELETE FROM series WHERE id = :id")
     suspend fun delete(id: Long)
 
-    /** Series that were only looked at. Nothing was read, so nothing is lost. */
-    @Query("DELETE FROM series WHERE NOT inLibrary AND lastReadAt = 0 AND id != :keep")
-    suspend fun deleteLeftovers(keep: Long)
+    /** Series that were only looked at, and not since [before]. Nothing was read, so nothing is lost. */
+    @Query("DELETE FROM series WHERE NOT inLibrary AND lastReadAt = 0 AND checkedAt < :before AND id NOT IN (:keep)")
+    suspend fun deleteLeftovers(keep: List<Long>, before: Long)
 }
 
 /** Where the user is in a series, as a [Chapter.position]. */

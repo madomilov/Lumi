@@ -31,7 +31,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -83,6 +83,9 @@ private fun Shell.add(parts: AppParts, seriesId: Long, startAt: Chapter?, caught
     }
 }
 
+/** What the user chose before the chapters were there. */
+private enum class Wish { Here, CaughtUp }
+
 @Composable
 private fun ColumnScope.WhereAreYou(parts: AppParts, shell: Shell, seriesId: Long) {
     val chapters by remember { parts.library.chapters(seriesId) }.collectAsStateOrNull()
@@ -90,11 +93,11 @@ private fun ColumnScope.WhereAreYou(parts: AppParts, shell: Shell, seriesId: Lon
     var attempt by remember { mutableStateOf(0) }
     val side = Modifier.padding(horizontal = LumiShape.margin)
     // Added straight from Search, its chapters aren't known yet.
-    LaunchedEffect(attempt, chapters?.isEmpty()) {
-        if (chapters?.isEmpty() != true) return@LaunchedEffect
+    LaunchedEffect(attempt) {
         try {
             problem = null
-            parts.library.refresh(seriesId)
+            parts.library.refreshIfOld(seriesId)
+            if (parts.library.chaptersOnce(seriesId).isEmpty()) problem = "The source has no chapters for it."
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -102,33 +105,53 @@ private fun ColumnScope.WhereAreYou(parts: AppParts, shell: Shell, seriesId: Lon
         }
     }
     val all = chapters.orEmpty()
+    val number = remember { NumberState() }
     Txt("Where are you?", side.padding(bottom = 6.dp), LumiType.sheetTitle)
-    if (all.isEmpty()) {
-        val p = problem
-        if (p == null) {
-            Txt("Loading its chapters.", side.padding(bottom = 18.dp), color = Lumi.colors.ink2)
-        } else {
-            Notice(p, side.padding(bottom = 14.dp), "Try again") { attempt++ }
-            SlantButton("Add it anyway", { shell.add(parts, seriesId, null) }, side.fillMaxWidth())
-        }
+    val p = problem
+    if (all.isEmpty() && p != null) {
+        Notice(p, side.padding(bottom = 14.dp), "Try again") { attempt++ }
+        SlantButton("Add it anyway", { shell.add(parts, seriesId, null) }, side.fillMaxWidth())
         return
     }
     Txt("Chapters before yours count as read.", side.padding(bottom = 14.dp), color = Lumi.colors.ink2)
-    val numbered = all.count { it.number >= 0 } > all.size / 2
-    if (numbered) ByNumber(all, side) { c, done -> shell.add(parts, seriesId, c, done) } else {
+    val numbered = all.isEmpty() || all.count { it.number >= 0 } > all.size / 2
+    if (numbered) ByNumber(all, number, side) { c, done -> shell.add(parts, seriesId, c, done) } else {
         Column(Modifier.heightIn(max = 420.dp)) { ChapterList(all, null, title = false) { shell.add(parts, seriesId, it) } }
     }
 }
 
+/** What's in the number field. It outlives a failed try. */
+private class NumberState {
+    var text by mutableStateOf(TextFieldValue("1", TextRange(0, 1)))
+    var typed by mutableStateOf(false)
+    var wish by mutableStateOf<Wish?>(null)
+}
+
+/** The field is there and has the keyboard before the chapters are, so nobody has to wait to type. [all] is empty until then. */
 @Composable
-private fun ByNumber(all: List<Chapter>, side: Modifier, onAdd: (Chapter?, caughtUp: Boolean) -> Unit) {
+private fun ByNumber(all: List<Chapter>, state: NumberState, side: Modifier, onAdd: (Chapter?, caughtUp: Boolean) -> Unit) {
     val c = Lumi.colors
-    val start = remember { (all.nextUp() ?: all.last()).numberText ?: "1" }
-    var text by remember { mutableStateOf(TextFieldValue(start, TextRange(0, start.length))) }
+    val ready = all.isNotEmpty()
     var focused by remember { mutableStateOf(false) }
     val field = remember { FocusRequester() }
-    val number = text.text.replace(',', '.').toFloatOrNull()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val number = state.text.text.replace(',', '.').toFloatOrNull()
     val chosen = number?.let { n -> all.find { it.number == n } }
+    LaunchedEffect(Unit) {
+        field.requestFocus()
+        keyboard?.show()
+    }
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        val start = (all.nextUp() ?: all.last()).numberText
+        if (!state.typed && start != null) state.text = TextFieldValue(start, TextRange(0, start.length))
+    }
+    LaunchedEffect(ready, state.wish) {
+        val wish = state.wish
+        if (!ready || wish == null) return@LaunchedEffect
+        // If it isn't there, the line below the field says so and the user can correct it.
+        if (wish == Wish.CaughtUp) onAdd(null, true) else if (chosen != null) onAdd(chosen, false) else state.wish = null
+    }
     Row(
         side.tap(role = null) { field.requestFocus() }.background(if (focused) c.blue else Color.Transparent).padding(3.dp).background(c.paper).border(LumiShape.border, c.ink)
             .height(60.dp).fillMaxWidth().padding(horizontal = 15.dp),
@@ -137,24 +160,32 @@ private fun ByNumber(all: List<Chapter>, side: Modifier, onAdd: (Chapter?, caugh
     ) {
         Txt("Chapter", style = anek(18f, 550), color = c.ink2)
         BasicTextField(
-            text, { text = it },
+            state.text,
+            {
+                if (it.text != state.text.text) {
+                    state.typed = true
+                    state.wish = null
+                }
+                state.text = it
+            },
             Modifier.weight(1f).focusRequester(field).onFocusChanged {
                 // Typing replaces the suggestion.
-                if (it.isFocused && !focused) text = text.copy(selection = TextRange(0, text.text.length))
+                if (it.isFocused && !focused) state.text = state.text.copy(selection = TextRange(0, state.text.text.length))
                 focused = it.isFocused
             }.semantics { contentDescription = "The chapter you're on" },
             textStyle = anek(28f, 800, 85f, 1f).copy(color = c.ink, fontFeatureSettings = "tnum"),
             cursorBrush = SolidColor(c.blueInk),
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions { if (chosen != null) onAdd(chosen, false) },
+            keyboardActions = KeyboardActions { if (chosen != null) onAdd(chosen, false) else if (!ready && number != null) state.wish = Wish.Here },
         )
     }
-    val newest = all.last()
+    val newest = all.lastOrNull()
     Txt(
         when {
+            newest == null -> if (state.wish == null) "Loading its chapters." else "Adding it as soon as its chapters are here."
             chosen != null -> chosen.title.takeIf { it != "Chapter ${chosen.numberText}" } ?: if (chosen === all.first()) "The first one" else if (chosen === newest) "The newest one" else "The newest is ${newest.numberText ?: all.size}."
-            text.text.isBlank() -> "Type the number of the chapter you're on."
+            state.text.text.isBlank() -> "Type the number of the chapter you're on."
             else -> "It isn't there. The chapters go from ${all.first().numberText ?: 1} to ${newest.numberText ?: all.size}."
         },
         side.padding(top = 6.dp, bottom = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -162,8 +193,13 @@ private fun ByNumber(all: List<Chapter>, side: Modifier, onAdd: (Chapter?, caugh
         maxLines = 2,
     )
     Row(side.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SlantButton("I'm caught up", { onAdd(null, true) }, Modifier.weight(1f), kind = ButtonKind.Soft)
-        SlantButton(if (chosen != null) "Add at ${chosen.numberText}" else "Add", { onAdd(chosen, false) }, Modifier.weight(1f), enabled = chosen != null)
+        SlantButton("I'm caught up", { if (ready) onAdd(null, true) else state.wish = Wish.CaughtUp }, Modifier.weight(1f), enabled = state.wish == null, kind = ButtonKind.Soft)
+        SlantButton(
+            if (chosen != null) "Add at ${chosen.numberText}" else "Add",
+            { if (chosen != null) onAdd(chosen, false) else state.wish = Wish.Here },
+            Modifier.weight(1f),
+            enabled = chosen != null || !ready && number != null && state.wish == null,
+        )
     }
 }
 

@@ -5,11 +5,22 @@ import androidx.room.withTransaction
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import app.lumi.engine.Turns
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 
 /** The source of a series was removed or switched off. */
 class SourceMissing : Exception("Its source isn't on this phone, or it's switched off.")
@@ -20,9 +31,14 @@ class LibraryRepository(
     private val sourceOf: suspend (Long) -> Source?,
     /** Gives the downloaded pages of one chapter to another. False if that didn't work. */
     private val moveDownload: (from: Chapter, to: Chapter) -> Boolean,
+    private val turns: Turns,
 ) {
     private val seriesDao = db.series()
     private val chapterDao = db.chapters()
+
+    /** Series that are loading from their source right now. */
+    private val loading = ConcurrentHashMap<Long, Deferred<List<Chapter>>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun library(): Flow<List<SeriesCard>> = seriesDao.library()
     /** How many library series load from each source. */
@@ -38,29 +54,78 @@ class LibraryRepository(
         val id = seriesDao.insert(
             Series(sourceId = source.id, url = found.url, title = "").withDetails(found, first = true),
         )
-        seriesDao.deleteLeftovers(keep = id)
+        // The ones from today stay, so going back to one shows its chapters at once.
+        seriesDao.deleteLeftovers(loading.keys.toList() + id, before = System.currentTimeMillis() - 24 * 3_600_000L)
         id
     }
 
     /**
-     * Asks the source for the latest details and chapters.
+     * Asks the source for the latest details and chapters. When it's already loading, this waits for the
+     * same answer: many sources refuse to load a series twice at the same time.
      *
+     * @param quiet nobody is waiting for it, so it lets everything else go first
      * @return the chapters that weren't known before. Empty the first time a series is loaded.
      */
-    suspend fun refresh(seriesId: Long): List<Chapter> = withContext(Dispatchers.IO) {
-        val series = seriesDao.get(seriesId) ?: return@withContext emptyList()
-        val source = sourceOf(series.sourceId) ?: throw SourceMissing()
-        val known = chapterDao.of(seriesId)
-        val update = source.getMangaUpdate(series.toSource(), known.map { it.toSource() }, fetchDetails = true, fetchChapters = true)
-        merge(seriesId, update.manga, update.chapters)
+    suspend fun refresh(seriesId: Long, quiet: Boolean = false): List<Chapter> {
+        val source = seriesDao.get(seriesId)?.sourceId ?: return emptyList()
+        // It goes on when the user leaves, so the chapters are there when they come back.
+        val answer = suspend { loading.computeIfAbsent(seriesId, ::startLoading).await() }
+        return if (quiet) turns.later(source, answer) else turns.now(source, answer)
     }
 
-    private suspend fun merge(seriesId: Long, details: SManga, found: List<SChapter>): List<Chapter> = db.withTransaction {
+    /** Like [refresh], but does nothing when that was just done. */
+    suspend fun refreshIfOld(seriesId: Long) {
+        val checked = seriesDao.get(seriesId)?.checkedAt ?: return
+        if (System.currentTimeMillis() - checked !in 0..JUST_NOW) refresh(seriesId)
+    }
+
+    private fun startLoading(seriesId: Long): Deferred<List<Chapter>> {
+        val job = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                withTimeout(60_000) { load(seriesId) }
+            } catch (e: TimeoutCancellationException) {
+                throw SocketTimeoutException()
+            }
+        }
+        job.invokeOnCompletion { loading.remove(seriesId, job) }
+        return job
+    }
+
+    private suspend fun load(seriesId: Long): List<Chapter> {
+        val series = seriesDao.get(seriesId) ?: return emptyList()
+        val source = sourceOf(series.sourceId) ?: throw SourceMissing()
+        val known = chapterDao.of(seriesId)
+        if (known.isNotEmpty()) {
+            val update = source.getMangaUpdate(series.toSource(), known.map { it.toSource() }, fetchDetails = true, fetchChapters = true)
+            return merge(seriesId, update.manga, update.chapters)
+        }
+        // The first time, the user waits for the chapters. On many sites the rest is another request, so it comes after them.
+        val first = source.getMangaUpdate(series.toSource(), emptyList(), fetchDetails = false, fetchChapters = true)
+        val complete = first.manga.saysMoreThan(series)
+        merge(seriesId, first.manga, first.chapters, complete)
+        if (complete) return emptyList()
+        try {
+            val now = seriesDao.get(seriesId) ?: return emptyList()
+            val details = source.getMangaUpdate(now.toSource(), first.chapters, fetchDetails = true, fetchChapters = false).manga
+            db.withTransaction {
+                seriesDao.get(seriesId)?.let { seriesDao.update(it.withDetails(details, first = false).copy(checkedAt = System.currentTimeMillis())) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // The chapters are what matters. The details come with the next refresh.
+            if (first.chapters.isEmpty()) throw e
+        }
+        return emptyList()
+    }
+
+    /** [complete] is false when the details of the series are still to come. */
+    private suspend fun merge(seriesId: Long, details: SManga, found: List<SChapter>, complete: Boolean = true): List<Chapter> = db.withTransaction {
         // Read again inside the transaction: the user may have read something while the source was answering.
         val series = seriesDao.get(seriesId) ?: return@withTransaction emptyList()
         val now = System.currentTimeMillis()
         val old = chapterDao.of(seriesId)
-        seriesDao.update(series.withDetails(details, first = false).copy(checkedAt = now))
+        seriesDao.update(series.withDetails(details, first = false).copy(checkedAt = if (complete) now else series.checkedAt))
         // A source that answers with nothing is far more often broken than empty, so nothing gets deleted.
         if (found.isEmpty()) return@withTransaction emptyList()
 
@@ -195,6 +260,7 @@ class LibraryRepository(
     private companion object {
         /** SQLite on Android 10 takes at most 999 values in one statement. */
         const val SQL_LIMIT = 900
+        const val JUST_NOW = 2 * 60_000L
     }
 }
 
@@ -257,6 +323,11 @@ fun Chapter.toSource(): SChapter = SChapter.create().also {
     it.date_upload = uploadedAt
     it.memo = parseMemo(memo)
 }
+
+/** Some sources send the details along with the chapters, also when they're only asked for those. */
+private fun SManga.saysMoreThan(known: Series) =
+    listOf(author to known.author, artist to known.artist, description to known.description, genre to known.genres)
+        .any { (new, old) -> !new.isNullOrBlank() && new.trim() != old } || status != 0 && status != known.status
 
 /** Sources often leave fields out, and even crash on reading a title that was never set. Keep what we had. */
 private fun Series.withDetails(m: SManga, first: Boolean): Series {
