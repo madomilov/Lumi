@@ -20,6 +20,7 @@ import app.lumi.data.PageStore
 import app.lumi.data.ahead
 import app.lumi.data.friendlyMessage
 import app.lumi.data.passes
+import app.lumi.data.real
 import app.lumi.engine.SourceManager
 import app.lumi.lumi
 import eu.kanade.tachiyomi.network.HttpException
@@ -192,7 +193,7 @@ class Downloads(
                 chapters.setDownload(next.id, if (again) DownloadState.Queued else DownloadState.Failed)
                 later = later || again
                 // A site that wants to see a person, or asks to slow down, will say the same about every chapter.
-                val refused = e is HttpException && e.code in setOf(403, 429, 503)
+                val refused = (e.real as? HttpException)?.code in setOf(403, 429, 503)
                 strikes[source] = (strikes[source] ?: 0) + if (refused) 2 else 1
             }
         }

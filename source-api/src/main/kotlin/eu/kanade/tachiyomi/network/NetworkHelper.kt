@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.network
 
 import android.content.Context
 import android.webkit.WebSettings
+import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import okhttp3.Cache
@@ -14,7 +15,7 @@ import kotlin.time.Duration.Companion.seconds
  * The web client that every source uses. Sources look this class up by name, so its name, package and
  * public members have to match Mihon's.
  *
- * Unlike Mihon's, it doesn't solve Cloudflare checks by itself in a hidden browser. The cookie jar is
+ * Unlike Mihon's, it doesn't solve Cloudflare checks by itself in a hidden browser, see [CloudflareInterceptor]. The cookie jar is
  * shared with Android's WebView, so a check that the user passes by hand counts here too.
  */
 class NetworkHelper(private val context: Context) {
@@ -30,6 +31,7 @@ class NetworkHelper(private val context: Context) {
             .cache(Cache(File(context.cacheDir, "network"), 5L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
+            .addInterceptor(CloudflareInterceptor())
             .build()
     }
 

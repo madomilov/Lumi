@@ -80,7 +80,8 @@ fun SiteScreen(sourceId: Long) {
                 WebView(context).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.userAgentString = parts.network.defaultUserAgentProvider()
+                    // A passed check only counts for the browser name it was passed with, and some sources use their own.
+                    settings.userAgentString = runCatching { s.headers["User-Agent"] }.getOrNull() ?: parts.network.defaultUserAgentProvider()
                     webViewClient = object : WebViewClient() {
                         // Sites can't open other apps from here.
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.scheme !in setOf("https", "http")
