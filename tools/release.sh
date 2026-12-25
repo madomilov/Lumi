@@ -10,6 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 key="${LUMI_KEY:-$HOME/Lumi key}"
+if command -v cygpath >/dev/null; then key="$(cygpath -m "$key")"; fi
 [ -f "$key/lumi.jks" ] || { echo "There's no key in $key"; exit 1; }
 sdk="${ANDROID_HOME:-$LOCALAPPDATA/Android/Sdk}"
 java="${JAVA_HOME:-C:/Program Files/Android/Android Studio/jbr}/bin/java"

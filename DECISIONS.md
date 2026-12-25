@@ -73,7 +73,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - Lumi stays upright when you turn the phone. The design is for a phone held upright.
 - Turning alerts on for one series also turns on the main switch in Settings. If Android blocks Lumi's alerts, Lumi says so instead of promising one.
 - When you add a source from a file, the file picker opens in Downloads.
-- For now the app is signed with the key of the PC it was built on. Before friends get it, it needs a key of its own. Changing the key doesn't need a new install: Android takes it as a normal update if the old key signs for the new one. Tested on a virtual phone, with the library intact.
+- The app is signed with a key of its own, kept outside this repo. The first versions were signed with the key of the PC they were built on. That key vouches for the new one, so phones take the change as a normal update and the library stays.
 
 ## After your first day with it
 
@@ -108,4 +108,4 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **You hear about a new version once.** After that it waits at the top of Settings, so it never gets in the way of reading.
 - **Android asks before it installs.** The first time, you also have to allow Lumi to install apps. Your library, progress and downloads stay.
 - **A file that isn't a newer Lumi is thrown away,** and Android refuses one that isn't signed with Lumi's key.
-- **The app starts at 0.2.0 here.** `tools/release.sh` builds the file for a release and signs it with Lumi's own key, which is kept outside the repo.
+- **The first public version is 0.2.1.** `tools/release.sh` builds the file for a release and signs it with Lumi's own key, which is kept outside the repo.
