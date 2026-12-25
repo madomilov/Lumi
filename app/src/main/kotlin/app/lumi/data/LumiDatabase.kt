@@ -1,5 +1,6 @@
 package app.lumi.data
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
@@ -9,9 +10,11 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import app.lumi.novels.Books
 import kotlinx.coroutines.flow.Flow
 
-@Database(entities = [Series::class, Chapter::class, PastSearch::class], version = 1)
+/** Version 2 brought novels. */
+@Database(entities = [Series::class, Chapter::class, PastSearch::class], version = 2, autoMigrations = [AutoMigration(from = 1, to = 2)])
 abstract class LumiDatabase : RoomDatabase() {
     abstract fun series(): SeriesDao
     abstract fun chapters(): ChapterDao
@@ -68,6 +71,13 @@ interface SeriesDao {
     @Update
     suspend fun update(series: Series)
 
+    /** The addresses of novels that are made from the user's own files. */
+    @Query("SELECT url FROM series WHERE sourceId = ${Books.ID} AND inLibrary")
+    suspend fun booksInLibrary(): List<String>
+
+    @Query("SELECT url FROM series WHERE sourceId = ${Books.ID} AND inLibrary ORDER BY url")
+    fun watchBooksInLibrary(): Flow<List<String>>
+
     @Query("UPDATE series SET pinned = :on WHERE id = :id")
     suspend fun setPinned(id: Long, on: Boolean)
 
@@ -81,11 +91,14 @@ interface SeriesDao {
     suspend fun setBannerCrop(id: Long, x: Float?)
 
     /** Library series that AniList wasn't asked about since [before]. */
-    @Query("SELECT * FROM series WHERE inLibrary AND bannerUrl IS NULL AND bannerCheckedAt < :before ORDER BY lastReadAt DESC")
+    @Query("SELECT * FROM series WHERE inLibrary AND NOT novel AND bannerUrl IS NULL AND bannerCheckedAt < :before ORDER BY lastReadAt DESC")
     fun withoutBanner(before: Long): Flow<List<Series>>
 
     @Query("UPDATE series SET bannerUrl = :url, bannerCheckedAt = :at WHERE id = :id")
     suspend fun setBanner(id: Long, url: String?, at: Long)
+
+    @Query("UPDATE series SET spine = :colour WHERE id = :id")
+    suspend fun setSpine(id: Long, colour: Int)
 
     @Query("UPDATE series SET lastReadAt = :at WHERE id = :id")
     suspend fun setLastRead(id: Long, at: Long)
@@ -103,6 +116,8 @@ data class LastPlace(val seriesId: Long, val position: Int)
 
 data class SourceCount(val sourceId: Long, val count: Int)
 
+data class OnPhone(val seriesId: Long, val count: Int, val bytes: Long)
+
 @Dao
 interface ChapterDao {
     /** In reading order. */
@@ -118,19 +133,45 @@ interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE id = :id")
     fun watchOne(id: Long): Flow<Chapter?>
 
-    @Query("SELECT * FROM chapters WHERE download IN ('Queued', 'Running', 'Done', 'Failed')")
-    fun watchDownloads(): Flow<List<Chapter>>
+    /** What's on the phone, by series. */
+    @Query("SELECT seriesId, COUNT(*) AS count, SUM(bytes) AS bytes FROM chapters WHERE download = 'Done' GROUP BY seriesId")
+    fun watchOnPhone(): Flow<List<OnPhone>>
 
-    /** Unread chapters of the library, in reading order. */
-    @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE s.inLibrary AND NOT c.read ORDER BY c.seriesId, c.position")
+    /**
+     * The unread chapters of the library that come next, in reading order. Not all of them, because a novel can have
+     * thousands. Only someone who read the end first gets everything they skipped.
+     */
+    @Query("""
+        WITH places AS (SELECT seriesId, MAX(position) AS at FROM chapters WHERE read OR progress > 0 GROUP BY seriesId)
+        SELECT c.* FROM series s LEFT JOIN places p ON p.seriesId = s.id JOIN chapters c ON c.seriesId = s.id
+        WHERE s.inLibrary AND NOT c.read AND (
+            c.position BETWEEN COALESCE(p.at, 0) AND COALESCE(p.at, 0) + 120
+            OR NOT EXISTS (SELECT 1 FROM chapters x WHERE x.seriesId = s.id AND x.position >= COALESCE(p.at, 0) AND NOT x.read)
+        ) ORDER BY c.seriesId, c.position
+    """)
     fun watchUnread(): Flow<List<Chapter>>
+
+    /** Queues everything of a series that isn't on the phone yet. */
+    @Query("UPDATE chapters SET download = 'Queued' WHERE seriesId = :seriesId AND download = 'None'")
+    suspend fun queueWhole(seriesId: Long)
+
+    /** Downloads that aren't needed any more: read ones of comics that aren't pinned, and what left the library. */
+    @Query("""
+        SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId
+        WHERE c.download = 'Done' AND (NOT s.inLibrary OR c.read AND NOT c.asked AND NOT s.pinned AND NOT s.novel)
+    """)
+    suspend fun done(): List<Chapter>
+
+    /** Chapters that have a folder on the phone. */
+    @Query("SELECT id FROM chapters WHERE download NOT IN ('None', 'Skipped')")
+    suspend fun kept(): List<Long>
 
     /** The last chapter of each series that was read or started. */
     @Query("SELECT seriesId, MAX(position) AS position FROM chapters WHERE read OR progress > 0 GROUP BY seriesId")
     fun watchPlaces(): Flow<List<LastPlace>>
 
     /** What to download, the most important first. */
-    @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE c.download = 'Queued' ORDER BY c.asked DESC, s.lastReadAt DESC, c.seriesId, c.position")
+    @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE c.download = 'Queued' ORDER BY c.asked DESC, s.novel AND s.pinned, s.lastReadAt DESC, c.seriesId, c.read, c.position")
     suspend fun queue(): List<Chapter>
 
     @Query("SELECT * FROM chapters WHERE download = :state ORDER BY seriesId, position")

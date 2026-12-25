@@ -119,7 +119,8 @@ class Ideas(
     fun start(scope: CoroutineScope) = scope.launch {
         saved = withContext(Dispatchers.IO) { runCatching { json.decodeFromString<Saved>(file.readText()) }.getOrDefault(Saved()) }
         _now.value = IdeasNow(saved.shown)
-        val library = db.series().library().map { cards -> cards to db.series().known() }
+        // AniList knows few novels, and a comic with the same name is another story.
+        val library = db.series().library().map { cards -> cards.filter { !it.series.novel } to db.series().known().filter { !it.novel } }
         combine(library, settings.data, sources, online) { (cards, known), s, on, net ->
             byId = on.associateBy { it.id }
             want(cards, known, s, on, net)

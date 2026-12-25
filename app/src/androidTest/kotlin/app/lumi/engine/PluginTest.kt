@@ -11,6 +11,7 @@ import app.lumi.data.LumiDatabase
 import app.lumi.data.PageState
 import app.lumi.data.PageStore
 import app.lumi.data.nextUp
+import app.lumi.lumi
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.Source
@@ -43,7 +44,8 @@ class PluginTest {
         override fun getCacheDir() = File(root, "cache").apply { mkdirs() }
         override fun getApplicationContext(): Context = this
     }
-    private val loader = PluginLoader(context)
+    private val novels = app.lumi.novels
+    private val loader = PluginLoader(context, novels)
 
     @Before fun clean() { root.deleteRecursively() }
     @After fun tidy() { root.deleteRecursively() }
@@ -52,14 +54,14 @@ class PluginTest {
 
     @Test fun version14_opensAChapter() = runBlocking {
         val plugin = add("lib14-debug.apk")
-        assertEquals(1.4, plugin.info.libVersion, 0.0)
+        assertEquals(1.4, plugin.info.libVersion!!, 0.0)
         assertEquals("Inkwell Press", plugin.name)
         readsAChapter(plugin.sources.single(), firstTitle = "Rust", search = "crane")
     }
 
     @Test fun version16_opensAChapter() = runBlocking {
         val plugin = add("lib16-debug.apk")
-        assertEquals(1.6, plugin.info.libVersion, 0.0)
+        assertEquals(1.6, plugin.info.libVersion!!, 0.0)
         assertEquals(listOf("en", "es"), plugin.sources.map { it.lang })
         assertEquals("two sources can't share an id", 2, plugin.sources.map { it.id }.toSet().size)
         readsAChapter(plugin.sources.first(), firstTitle = "Second Moon Rising", search = "tea")
@@ -74,7 +76,7 @@ class PluginTest {
         val db = Room.inMemoryDatabaseBuilder(app, LumiDatabase::class.java).build()
         val turns = Turns()
         val library = LibraryRepository(db, { source }, { _, _ -> false }, turns)
-        val pages = PageStore(context, db, { source }, turns)
+        val pages = PageStore(context, db, { source }, turns) { _, url -> app.lumi.network.picture(source, url) }
 
         val id = library.open(source, popular.mangas.first())
         assertEquals("nothing is new the first time", 0, library.refresh(id).size)
@@ -103,7 +105,7 @@ class PluginTest {
     @Test fun pluginsAreThereAfterARestart() = runBlocking {
         add("lib14-debug.apk")
         add("lib16-debug.apk")
-        val again = PluginLoader(context).loadAll()
+        val again = PluginLoader(context, novels).loadAll()
         assertEquals(listOf("Inkwell Press", "Second Moon"), again.map { it.name })
         assertTrue(again.all { it is Plugin.Ready })
     }

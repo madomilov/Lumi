@@ -11,7 +11,11 @@ import android.content.Context
 import app.lumi.engine.Turns
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
+import app.lumi.novels.TextSource
+import app.lumi.novels.pictureAddress
 import eu.kanade.tachiyomi.source.online.HttpSource
+import okhttp3.Response
+import org.jsoup.Jsoup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +70,12 @@ class ChapterPage internal constructor(
 class ChapterPages(val chapter: Chapter, val pages: List<ChapterPage>, val onPhone: Boolean)
 
 /**
+ * The text of a novel's chapter, as HTML. Pictures that were saved with it are in [folder] and called "lumi:" and their
+ * file's name. Others without a full address are from [site].
+ */
+class ChapterText(val chapter: Chapter, val html: String, val site: String, val folder: File?, val onPhone: Boolean)
+
+/**
  * Page images as files. Downloaded chapters live in the app's own folder until they're deleted.
  * Everything else goes through a cache that Android may empty.
  */
@@ -74,6 +84,8 @@ class PageStore(
     private val db: LumiDatabase,
     private val sourceOf: suspend (Long) -> Source?,
     private val turns: Turns,
+    /** Loads a picture the way its source wants. */
+    private val picture: suspend (sourceId: Long, url: String) -> Response,
 ) {
     private val downloads = File(context.filesDir, "chapters")
     private val cache = File(context.cacheDir, "pages")
@@ -95,6 +107,57 @@ class PageStore(
             return@withContext ChapterPages(chapter, pages, onPhone = true)
         }
         ChapterPages(chapter, fetchable(chapter, File(cache, "${chapter.id}")), onPhone = false)
+    }
+
+    /** The text of a novel's chapter: from the phone if it's there, and otherwise from its source. */
+    suspend fun text(chapterId: Long): ChapterText = withContext(Dispatchers.IO) {
+        val chapter = db.chapters().get(chapterId) ?: throw IOException("This chapter is gone.")
+        val folder = downloadFolder(chapter)
+        val saved = File(folder, TEXT)
+        if (chapter.download == DownloadState.Done && saved.exists()) return@withContext ChapterText(chapter, saved.readText(), "", folder, onPhone = true)
+        val source = novelsOf(chapter)
+        if (source.onPhone) return@withContext ChapterText(chapter, source.chapterText(chapter.toSource()), source.site, null, onPhone = true)
+        val seen = File(cache, "${chapter.id}/$TEXT")
+        val html = if (seen.exists()) seen.readText() else turns.now(source.id) { source.chapterText(chapter.toSource()) }.also { save(it, seen) }
+        ChapterText(chapter, html, source.site, null, onPhone = false)
+    }
+
+    private suspend fun novelsOf(chapter: Chapter): TextSource {
+        val series = db.series().get(chapter.seriesId) ?: throw IOException("This novel is gone.")
+        return sourceOf(series.sourceId) as? TextSource ?: throw SourceMissing()
+    }
+
+    private fun save(text: String, file: File) {
+        file.parentFile?.mkdirs()
+        val part = File(file.path + PART)
+        part.writeText(text)
+        if (!part.renameTo(file)) throw IOException("There's no room to save the chapter.")
+    }
+
+    /** Saves the text and its pictures. A picture that doesn't load isn't worth losing the chapter for. */
+    private suspend fun downloadText(chapter: Chapter): Long {
+        val source = novelsOf(chapter)
+        val folder = downloadFolder(chapter)
+        val seen = File(cache, "${chapter.id}/$TEXT")
+        val html = if (seen.exists()) seen.readText() else turns.later(source.id) { source.chapterText(chapter.toSource()) }
+        folder.deleteRecursively()
+        folder.mkdirs()
+        val page = Jsoup.parseBodyFragment(html, source.site)
+        page.select("img").take(MOST_PICTURES).forEachIndexed { i, img ->
+            val from = pictureAddress(img) ?: return@forEachIndexed
+            val file = File(folder, "%04d".format(i))
+            try {
+                turns.later(source.id) { withContext(Dispatchers.IO) { picture(source.id, from).use { r -> file.outputStream().use { r.body.byteStream().copyTo(it) } } } }
+                if (!isImage(file)) throw IOException("Not a picture")
+                img.clearAttributes().attr("src", SAVED + file.name)
+            } catch (e: IOException) {
+                file.delete()
+                img.clearAttributes().attr("src", from)
+            }
+        }
+        page.outputSettings().prettyPrint(false)
+        save(page.body().html(), File(folder, TEXT))
+        return folder.listFiles().orEmpty().sumOf { it.length() }
     }
 
     /** The pages of a chapter as they come from the source, saved into [folder]. */
@@ -147,6 +210,7 @@ class PageStore(
         val folder = downloadFolder(chapter)
         val seen = File(cache, "${chapter.id}")
         val series = db.series().get(chapter.seriesId) ?: throw IOException("This series is gone.")
+        if (series.novel) return@withContext downloadText(chapter)
         val source = sourceOf(series.sourceId) ?: throw SourceMissing()
         val pages = turns.later(source.id) { source.getPageList(chapter.toSource()) }
         if (pages.isEmpty()) throw IOException("The source has no pages for this chapter.")
@@ -209,11 +273,11 @@ class PageStore(
 
     /** Deletes folders that no chapter in the database knows about, such as after a crash. */
     suspend fun sweep() = withContext(Dispatchers.IO) {
-        for (series in downloads.listFiles().orEmpty()) {
-            for (folder in series.listFiles().orEmpty()) {
-                val state = folder.name.toLongOrNull()?.let { db.chapters().get(it) }?.download
-                if (state == null || state == DownloadState.None || state == DownloadState.Skipped) folder.deleteRecursively()
-            }
+        val there = downloads.listFiles().orEmpty().associateWith { it.listFiles().orEmpty() }
+        // Asked after looking, so that a chapter that starts loading in between is on the list.
+        val known = db.chapters().kept().toHashSet()
+        for ((series, folders) in there) {
+            folders.filter { it.name.toLongOrNull() !in known }.forEach { it.deleteRecursively() }
             if (series.list().isNullOrEmpty()) series.delete()
         }
     }
@@ -243,6 +307,10 @@ class PageStore(
 
     companion object {
         const val PART = ".part"
+        private const val TEXT = "text.html"
+        /** What the address of a picture starts with that was saved with its chapter. */
+        const val SAVED = "lumi:"
+        private const val MOST_PICTURES = 60
     }
 }
 
@@ -250,7 +318,7 @@ class PageStore(
 class NotAnImage : IOException("The site sent something that isn't a page.")
 
 /** The site refuses apps until a person has opened it and passed its check. */
-val Throwable.wantsPerson: Boolean get() = (real as? eu.kanade.tachiyomi.network.HttpException)?.code.let { it == 403 || it == 503 }
+val Throwable.wantsPerson: Boolean get() = (real as? eu.kanade.tachiyomi.network.HttpException)?.code.let { it == 401 || it == 403 || it == 503 }
 
 /** Nothing is wrong with the chapter itself: the internet or the site is down, so it's worth trying again later. */
 val Throwable.passes: Boolean get() = real.let { it is IOException && it !is NotAnImage }
@@ -268,6 +336,7 @@ fun friendlyMessage(problem: Throwable): String = when (val e = problem.real) {
     is java.net.UnknownHostException, is java.net.ConnectException -> "Couldn't connect. Check your internet."
     is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "The source took too long to answer."
     is eu.kanade.tachiyomi.network.HttpException -> when (e.code) {
+        401 -> "The site wants you to sign in."
         403, 503 -> "The site wants to check that you're a person."
         404 -> "It isn't there any more."
         429 -> "The site says you're going too fast. Wait a minute."

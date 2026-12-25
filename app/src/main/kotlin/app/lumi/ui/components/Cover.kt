@@ -40,6 +40,7 @@ import app.lumi.ui.theme.Ink
 import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiMotion
 import app.lumi.ui.theme.anek
+import coil3.Image
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 
@@ -86,21 +87,23 @@ fun CoverArt(
     cropX: Float? = null,
     cropY: Float? = null,
     onSize: (Size) -> Unit = {},
-) = Art(url?.let { SourceImage(sourceId, it) }, modifier, drawn, cropX ?: .5f, cropY ?: .22f, onSize)
+    onFail: () -> Unit = {},
+    onImage: (Image) -> Unit = {},
+) = Art(url?.let { SourceImage(sourceId, it) }, modifier, drawn, cropX ?: .5f, cropY ?: .22f, onSize, onFail, onImage)
 
 /** The art of a library series. Panels much wider than a cover use its AniList banner, if it has one. */
 @Composable
 fun SeriesArt(s: Series, modifier: Modifier = Modifier, drawn: Drawn = Drawn.Colour, wide: Boolean = false, onSize: (Size) -> Unit = {}) {
     var failed by remember(s.bannerUrl) { mutableStateOf(false) }
     if (wide && s.bannerUrl != null && !failed) {
-        Art(s.bannerUrl, modifier, drawn, s.bannerX ?: .5f, .5f, onSize) { failed = true }
+        Art(s.bannerUrl, modifier, drawn, s.bannerX ?: .5f, .5f, onSize, onFail = { failed = true })
     } else {
-        CoverArt(s.coverUrl, s.sourceId, modifier, drawn, s.cropX, s.cropY, onSize)
+        CoverArt(s.coverUrl, s.sourceId, modifier, drawn, s.cropX, s.cropY, onSize = onSize)
     }
 }
 
 @Composable
-private fun Art(model: Any?, modifier: Modifier, drawn: Drawn, x: Float, y: Float, onSize: (Size) -> Unit, onFail: () -> Unit = {}) {
+private fun Art(model: Any?, modifier: Modifier, drawn: Drawn, x: Float, y: Float, onSize: (Size) -> Unit, onFail: () -> Unit = {}, onImage: (Image) -> Unit = {}) {
     var ready by remember(model) { mutableStateOf(false) }
     val amount by animateFloatAsState(
         if (drawn == Drawn.Ink) 1f else 0f,
@@ -119,7 +122,7 @@ private fun Art(model: Any?, modifier: Modifier, drawn: Drawn, x: Float, y: Floa
                 colorFilter = if (amount > 0f) ink(amount) else null,
                 onState = {
                     ready = it is AsyncImagePainter.State.Success
-                    if (it is AsyncImagePainter.State.Success) onSize(it.painter.intrinsicSize)
+                    if (it is AsyncImagePainter.State.Success) { onSize(it.painter.intrinsicSize); onImage(it.result.image) }
                     if (it is AsyncImagePainter.State.Error) onFail()
                 },
             )

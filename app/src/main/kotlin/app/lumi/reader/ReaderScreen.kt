@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,8 +23,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,8 +37,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lumi.data.ReaderSettings
 import app.lumi.data.friendlyMessage
 import app.lumi.lumi
+import app.lumi.novels.TextScreen
 import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
 import app.lumi.ui.components.Icons
@@ -49,20 +52,52 @@ import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiMotion
 import app.lumi.ui.theme.LumiType
 
+/** Opens a chapter. What it looks like depends on whether it's pages or text. */
 @Composable
 fun ReaderScreen(chapterId: Long) {
     val parts = LocalContext.current.lumi
-    val shell = LocalShell.current
-    val model = viewModel { ReaderModel(parts, chapterId) }
     val saved by parts.reader.now.collectAsStateWithLifecycle()
     val prefs = saved ?: return
-    val list = rememberLazyListState()
-    val strip = remember(model, list) { StripState(list, model) }
-    // Only the chapter matters to the bars, not every pixel scrolled.
-    val section by remember(strip) { derivedStateOf { strip.now?.section ?: model.sections.firstOrNull() } }
+    val novel by produceState<Boolean?>(null) { value = parts.database.chapters().get(chapterId)?.let { parts.database.series().get(it.seriesId) }?.novel == true }
+    when (novel) {
+        null -> Box(Modifier.fillMaxSize().background(prefs.background.colours.first))
+        true -> TextScreen(chapterId, prefs)
+        false -> PagesScreen(chapterId, prefs)
+    }
+}
 
-    Immersive(hideBars = !model.controls, keepOn = prefs.keepScreenOn || model.auto)
+@Composable
+private fun PagesScreen(chapterId: Long, prefs: ReaderSettings) {
+    val parts = LocalContext.current.lumi
+    val shell = LocalShell.current
+    val model = viewModel { ReaderModel(parts, chapterId) }
+    val list = rememberLazyListState()
+    val strip = remember(model, list) { PageStrip(list, model) }
+    val section = model.sections.let { all -> strip.section ?: all.firstOrNull() }
     LaunchedEffect(section, model.controls, section?.images?.size) { if (model.controls) section?.let { model.makeThumbs(it) } }
+
+    val frame = @Composable { PencilSketch(PageFrame, Modifier.fillMaxWidth().aspectRatio(412f / 560f)) }
+    ReaderFrame(model, strip, prefs, onSettings = { shell.showSheet(clear = true) { ReaderSettingsSheet() } }, map = { PagesMap(strip, it) }) {
+        if (model.sections.any { it.startAt != null }) frame()
+        Strip(model, strip, prefs) { EndOfChapter(model, it, prefs, frame) }
+    }
+}
+
+/** The bars, the map and the problems around a strip, whatever is in it. */
+@Composable
+fun <S : OpenChapter> ReaderFrame(
+    model: Reading<S>,
+    strip: StripState<S>,
+    prefs: ReaderSettings,
+    onSettings: () -> Unit,
+    map: @Composable (S) -> Unit,
+    mapShown: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val shell = LocalShell.current
+    // Only the chapter matters to the bars, not every pixel scrolled.
+    val section = strip.section ?: model.sections.firstOrNull()
+    Immersive(hideBars = !model.controls, keepOn = prefs.keepScreenOn || model.auto)
 
     val (back, front) = prefs.background.colours
     Box(Modifier.fillMaxSize().background(back)) {
@@ -75,18 +110,17 @@ fun ReaderScreen(chapterId: Long) {
                 LinkButton("Go back", shell::back, color = front)
             }
         } else {
-            if (model.sections.any { it.startAt != null }) PencilSketch(PageFrame, Modifier.fillMaxWidth().aspectRatio(412f / 560f))
-            Strip(model, strip, prefs) { EndOfChapter(model, it, prefs) }
+            content()
         }
 
         val time = if (Lumi.calm) 0 else 240
         AnimatedVisibility(!model.controls, Modifier.align(Alignment.TopEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { Thread(strip) }
         AnimatedVisibility(
-            model.controls && section?.pages != null,
+            model.controls && mapShown && section?.ready == true,
             Modifier.align(Alignment.TopEnd).statusBarsPadding().navigationBarsPadding().padding(top = 74.dp, bottom = 78.dp, end = 8.dp),
             enter = slideInHorizontally(tween<IntOffset>(time, easing = LumiMotion.ease)) { it * 13 / 10 },
             exit = slideOutHorizontally(tween<IntOffset>(time, easing = LumiMotion.ease)) { it * 13 / 10 },
-        ) { section?.let { ChapterMap(strip, it) } }
+        ) { section?.takeIf { it.ready }?.let { map(it) } }
         AnimatedVisibility(
             model.controls,
             enter = slideInVertically(tween<IntOffset>(time, easing = LumiMotion.ease)) { -it },
@@ -96,7 +130,7 @@ fun ReaderScreen(chapterId: Long) {
             TopBar(section?.chapter, series?.title.orEmpty(), shell::back, onSeries = {
                 if (series == null) return@TopBar
                 if (shell.comesFrom(series.id)) shell.back() else shell.swap(Screen.Series(series.id))
-            }, onSettings = { shell.showSheet(clear = true) { ReaderSettingsSheet() } })
+            }, onSettings = onSettings)
         }
         AnimatedVisibility(
             model.controls,
@@ -106,7 +140,7 @@ fun ReaderScreen(chapterId: Long) {
         ) {
             BottomBar(model, section) {
                 shell.showSheet(scrolling = false) {
-                    ChapterList(model.chapters, section?.chapter?.id) { shell.hideSheet(); model.show(it) }
+                    ChapterList(model.chapters, section?.chapter?.id, find = model.series?.novel == true) { shell.hideSheet(); model.show(it) }
                 }
             }
         }

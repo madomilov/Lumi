@@ -160,13 +160,13 @@ private fun ColumnScope.LinkSheet(onFile: () -> Unit) {
 
 /** Shows what a source file is, and adds it if the user says yes. */
 private fun Shell.confirmSource(parts: AppParts, candidate: PluginLoader.Candidate) = confirmSource(
-    parts, candidate.info.name, "Version ${candidate.info.versionName}" + if (candidate.info.adult) ". It has adult content" else "",
-    onCancel = candidate::discard,
+    parts, candidate.info.name, listOfNotNull("Novels".takeIf { candidate.info.novels }, "version ${candidate.info.versionName}").joinToString(", ").replaceFirstChar { it.uppercase() } + if (candidate.info.adult) ". It has adult content" else "",
+    candidate.info.novels, onCancel = candidate::discard,
 ) { parts.sources.add(candidate) }
 
 /** Asks before adding a source. [add] goes on even if the user leaves the screen. */
-fun Shell.confirmSource(parts: AppParts, name: String, about: String, onCancel: () -> Unit = {}, add: suspend () -> Plugin) = showSheet {
-    AddSheet(name, about, { hideSheet(); onCancel() }) {
+fun Shell.confirmSource(parts: AppParts, name: String, about: String, novels: Boolean, onCancel: () -> Unit = {}, add: suspend () -> Plugin) = showSheet {
+    AddSheet(name, about, novels, { hideSheet(); onCancel() }) {
         hideSheet()
         parts.scope.launch { addSource(name, add) }
     }
@@ -200,12 +200,13 @@ suspend fun Shell.addSource(name: String, add: suspend () -> Plugin) {
 }
 
 @Composable
-private fun AddSheet(name: String, about: String, onCancel: () -> Unit, onAdd: () -> Unit) {
+private fun AddSheet(name: String, about: String, novels: Boolean, onCancel: () -> Unit, onAdd: () -> Unit) {
     Column(Modifier.padding(horizontal = LumiShape.margin)) {
         Txt(name, Modifier.padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
         Txt(about, Modifier.padding(bottom = 14.dp), color = Lumi.colors.ink2)
         Txt(
-            "A source runs inside Lumi, so it can use the internet and see your library. Only add one if you trust who made it.",
+            if (novels) "It runs sealed off from the rest of Lumi. It can load chapters, but it can't see your library or your files."
+            else "A source runs inside Lumi, so it can use the internet and see your library. Only add one if you trust who made it.",
             Modifier.padding(bottom = 14.dp),
         )
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

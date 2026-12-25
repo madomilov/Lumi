@@ -1,10 +1,5 @@
 package app.lumi.search
 
-import app.lumi.ui.components.SeriesArt
-import app.lumi.ui.components.PencilSketch
-import app.lumi.ui.components.Drawn
-import app.lumi.library.askWhereYouAre
-import app.lumi.data.SeriesCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -46,15 +41,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lumi.data.SeriesCard
 import app.lumi.data.count
 import app.lumi.engine.label
+import app.lumi.library.askWhereYouAre
 import app.lumi.lumi
+import app.lumi.novels.isNovels
 import app.lumi.sources.rememberAddSource
 import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
 import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.Chip
 import app.lumi.ui.components.CoverArt
+import app.lumi.ui.components.Drawn
 import app.lumi.ui.components.EmptyPage
 import app.lumi.ui.components.Icon
 import app.lumi.ui.components.IconButton
@@ -62,7 +61,9 @@ import app.lumi.ui.components.Icons
 import app.lumi.ui.components.Notice
 import app.lumi.ui.components.PageTop
 import app.lumi.ui.components.Pencil
+import app.lumi.ui.components.PencilSketch
 import app.lumi.ui.components.SectionTitle
+import app.lumi.ui.components.SeriesArt
 import app.lumi.ui.components.SlantButton
 import app.lumi.ui.components.Txt
 import app.lumi.ui.components.tap
@@ -171,8 +172,9 @@ fun SearchScreen() {
         }
         if (searching) {
             items(matches, key = { it.first.key }) { m ->
-                val where = m.copies.joinToString(" and ") { parts.sources.name(it.source.id) ?: it.source.name }
-                val have = own.find { it.series.title.sameTitle(m.first.title) }?.let { ". You already have it from ${parts.sources.name(it.series.sourceId) ?: "another source"}" }
+                val kind = m.first.source.isNovels
+                val where = (if (kind) "Novel on " else "") + m.copies.joinToString(" and ") { parts.sources.name(it.source.id) ?: it.source.name }
+                val have = own.find { it.series.novel == kind && it.series.title.sameTitle(m.first.title) }?.let { ". You already have it from ${parts.sources.name(it.series.sourceId) ?: "another source"}" }
                 ResultRow(m.first, where + have.orEmpty(), { open(m.first) }) {
                     model.remember()
                     model.open(m.first) { shell.askWhereYouAre(parts, it) }
@@ -252,7 +254,7 @@ private fun GridCard(found: Found, had: Boolean, modifier: Modifier, onClick: ()
     Column(modifier.tap(onClick = onClick)) {
         CoverFrame(found, Modifier.padding(bottom = 8.dp).fillMaxWidth().aspectRatio(182f / 252f))
         Txt(found.title, style = anek(16f, 650, lineHeight = 1.22f), maxLines = 3)
-        Txt(if (had) "In your library" else found.source.name, Modifier.padding(top = 2.dp), LumiType.small, Lumi.colors.ink2, maxLines = 1)
+        Txt(if (had) "In your library" else (if (found.source.isNovels) "Novel on " else "") + found.source.name, Modifier.padding(top = 2.dp), LumiType.small, Lumi.colors.ink2, maxLines = 1)
     }
 }
 

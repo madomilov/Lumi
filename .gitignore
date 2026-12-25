@@ -12,3 +12,6 @@ captures/
 
 # The five design prototypes and their votes stay on this PC only
 design-benchmark/
+
+# The libraries that tools/novel-runtime is built from
+node_modules/

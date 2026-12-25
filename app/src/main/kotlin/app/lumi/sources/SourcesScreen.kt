@@ -1,22 +1,5 @@
 package app.lumi.sources
 
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import eu.kanade.tachiyomi.source.ConfigurableSource
-import eu.kanade.tachiyomi.source.Source
-import eu.kanade.tachiyomi.source.online.HttpSource
-import app.lumi.ui.components.SectionTitle
-import app.lumi.ui.components.Notice
-import app.lumi.ui.components.IconButton
-import app.lumi.ui.Shell
-import app.lumi.ui.Screen
-import app.lumi.engine.SourceListReader
-import app.lumi.engine.PluginUpdate
-import app.lumi.data.count
-import app.lumi.AppParts
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +14,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,24 +27,42 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.lumi.AppParts
+import app.lumi.data.count
 import app.lumi.engine.Plugin
+import app.lumi.engine.PluginUpdate
+import app.lumi.engine.SourceEntry
+import app.lumi.engine.SourceListReader
 import app.lumi.lumi
+import app.lumi.novels.Books
+import app.lumi.novels.isNovels
+import app.lumi.novels.rememberAddBook
 import app.lumi.ui.LocalShell
+import app.lumi.ui.Screen
+import app.lumi.ui.Shell
 import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.EmptyPage
 import app.lumi.ui.components.Hairline
+import app.lumi.ui.components.Icon
+import app.lumi.ui.components.IconButton
 import app.lumi.ui.components.Icons
+import app.lumi.ui.components.Notice
 import app.lumi.ui.components.PageTop
 import app.lumi.ui.components.Pencil
 import app.lumi.ui.components.Row2
+import app.lumi.ui.components.SectionTitle
 import app.lumi.ui.components.SlantButton
 import app.lumi.ui.components.Switch
 import app.lumi.ui.components.Txt
 import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
-import kotlinx.coroutines.launch
+import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.Source
 import java.util.Locale
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private val plug = Pencil(
     376f, 210f,
@@ -92,6 +96,8 @@ fun SourcesScreen() {
             EmptyPage(plug, "Lumi can't read anything yet", "A source is a small extension that tells Lumi where to look. You choose which ones to add, and they stay on this phone.") {
                 SlantButton("Add a source", add, icon = Icons.Plus)
             }
+            OwnBooks(used[Books.ID] ?: 0)
+            Spacer(Modifier.height(28.dp))
             return@Column
         }
         Txt("Lumi searches these and loads chapters from them.", Modifier.padding(horizontal = LumiShape.margin), color = Lumi.colors.ink2)
@@ -103,11 +109,13 @@ fun SourcesScreen() {
                 "Update",
             ) { parts.scope.launch { updates.values.toList().forEach { u -> shell.addSource(u.plugin.name) { parts.lists.add(u.plugin, u.list) } } } }
         }
-        list.forEachIndexed { i, entry ->
+        val (novels, comics) = list.partition { it.source.isNovels }
+        @Composable
+        fun Rows(some: List<SourceEntry>) = some.forEachIndexed { i, entry ->
             if (i > 0) Hairline()
             Row(Modifier.fillMaxWidth().padding(end = LumiShape.margin), verticalAlignment = Alignment.CenterVertically) {
                 val n = used[entry.source.id] ?: 0
-                val small = languageName(entry.source.lang) + "\n" + if (n == 0) "Nothing in your library" else count(n, "series", "series") + " in your library"
+                val small = languageName(entry.source.lang) + "\n" + if (n == 0) "Nothing in your library" else (if (entry.source.isNovels) count(n, "novel") else count(n, "series", "series")) + " in your library"
                 Row2(entry.source.name, small, Modifier.weight(1f), onClick = { shell.sourceSheet(parts, entry.plugin, updates[entry.plugin.packageName], entry.source) })
                 Box(
                     Modifier.size(56.dp, 48.dp)
@@ -119,10 +127,19 @@ fun SourcesScreen() {
                 ) { Switch(entry.on) }
             }
         }
+        if (comics.isNotEmpty()) {
+            if (novels.isNotEmpty()) SectionTitle("Comics")
+            Rows(comics)
+        }
+        if (novels.isNotEmpty()) {
+            SectionTitle("Novels")
+            Rows(novels)
+        }
         broken.forEach { plugin ->
             if (list.isNotEmpty() || plugin != broken.first()) Hairline()
             Row2(plugin.name, plugin.problem.message, onClick = { shell.sourceSheet(parts, plugin, updates[plugin.packageName]) })
         }
+        OwnBooks(used[Books.ID] ?: 0)
         if (lists.isNotEmpty()) {
             SectionTitle("Your lists")
             lists.forEach { link ->
@@ -138,6 +155,14 @@ fun SourcesScreen() {
         }
         Spacer(Modifier.height(28.dp))
     }
+}
+
+/** Files need no source. [some] is how many novels came from them. */
+@Composable
+private fun OwnBooks(some: Int) {
+    val add = rememberAddBook()
+    SectionTitle("Your own books")
+    Row2("Add EPUB files", if (some == 0) "For books you already own" else "${count(some, "novel")} in your library ${if (some == 1) "comes" else "come"} from files", onClick = add) { Icon(Icons.Folder) }
 }
 
 /** What a source is, and removing it. */
@@ -158,15 +183,15 @@ private fun Shell.sourceSheet(parts: AppParts, plugin: Plugin, update: PluginUpd
         val several = plugin is Plugin.Ready && plugin.sources.size > 1
         Row2("Settings", if (several) "For ${source.name} in ${languageName(source.lang)}" else "What it loads, and how", icon = Icons.Tune, onClick = { open(Screen.SourceSettings(source.id)) })
     }
-    val site = (plugin as? Plugin.Ready)?.sources?.firstOrNull { it is HttpSource }
-    if (site != null) Row2("Open its site", SourceListReader.hostOf((site as HttpSource).baseUrl), icon = Icons.Source, onClick = { open(Screen.Site(site.id)) })
+    val site = (plugin as? Plugin.Ready)?.sources?.firstOrNull { it.siteAddress != null }
+    if (site != null) Row2("Open its site", SourceListReader.hostOf(site.siteAddress!!), icon = Icons.Source, onClick = { open(Screen.Site(site.id)) })
     Row2(
         "Remove source",
         when (used) {
             null -> null
             0 -> "Nothing in your library uses it"
-            1 -> "1 series in your library loads from it"
-            else -> "$used series in your library load from it"
+            1 -> "1 ${plugin.what(1)} in your library loads from it"
+            else -> "$used ${plugin.what(used)} in your library load from it"
         },
         icon = Icons.Trash,
         onClick = { removeSheet(parts, plugin, used ?: 0) },
@@ -180,14 +205,16 @@ private fun Plugin.usedBy(parts: AppParts): Int? {
     return counts?.let { c -> ids.sumOf { c[it] ?: 0 } }
 }
 
+private fun Plugin.what(n: Int) = if ((this as? Plugin.Ready)?.novels != true) "series" else if (n == 1) "novel" else "novels"
+
 private fun Shell.removeSheet(parts: AppParts, plugin: Plugin, used: Int) = showSheet {
     Column(Modifier.padding(horizontal = LumiShape.margin)) {
         Txt("Remove ${plugin.name}?", Modifier.padding(bottom = 6.dp).semantics { heading() }, LumiType.sheetTitle)
         Txt(
             when (used) {
                 0 -> "Nothing in your library uses it."
-                1 -> "1 series will stop getting new chapters until you add it back. Your library, progress and downloads stay."
-                else -> "$used series will stop getting new chapters until you add it back. Your library, progress and downloads stay."
+                1 -> "1 ${plugin.what(1)} will stop getting new chapters until you add it back. Your library, progress and downloads stay."
+                else -> "$used ${plugin.what(used)} will stop getting new chapters until you add it back. Your library, progress and downloads stay."
             },
             Modifier.padding(bottom = 14.dp), color = Lumi.colors.ink2,
         )

@@ -23,11 +23,13 @@ import app.lumi.data.passes
 import app.lumi.data.real
 import app.lumi.engine.SourceManager
 import app.lumi.lumi
+import app.lumi.novels.TextSource
 import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -98,28 +100,26 @@ class Downloads(
     suspend fun plan() = planning.withLock {
         val now = settings.data.first()
         val library = db.series().libraryOnce().associateBy { it.id }
-        val usable = library.values.map { it.sourceId }.distinct().filter { sources.get(it) != null }.toSet()
+        val usable = library.values.map { it.sourceId }.distinct().filter { id -> sources.get(id).let { it != null && (it as? TextSource)?.onPhone != true } }.toSet()
         val places = chapters.watchPlaces().first().associate { it.seriesId to it.position }
         val wanted = chapters.watchUnread().first().groupBy { it.seriesId }
             .filterKeys { library[it]?.sourceId in usable }
-            .flatMap { (series, unread) -> ahead(unread, places[series], now.keepAhead).all }
+            .flatMap { (series, unread) -> ahead(unread, places[series], now.aheadOf(library.getValue(series))).all }
         val ids = wanted.mapTo(HashSet()) { it.id }
+        val whole = library.values.filter { it.novel && it.pinned && it.sourceId in usable }.mapTo(HashSet()) { it.id }
 
         val waiting = chapters.withDownload(DownloadState.Queued) + chapters.withDownload(DownloadState.Failed)
-        chapters.setDownloads(waiting.filter { !it.asked && it.id !in ids }.map { it.id }, DownloadState.None)
+        chapters.setDownloads(waiting.filter { !it.asked && it.id !in ids && it.seriesId !in whole }.map { it.id }, DownloadState.None)
         chapters.setDownloads(wanted.filter { it.download == DownloadState.None }.map { it.id }, DownloadState.Queued)
+        whole.forEach { chapters.queueWhole(it) }
         if (!now.downloadsPaused && chapters.queue().any { c -> (library[c.seriesId] ?: db.series().get(c.seriesId))?.sourceId?.let { sources.get(it) } != null }) {
             go(ExistingWorkPolicy.KEEP)
         }
     }
 
-    /** Deletes what was read, unless its series is pinned, and what's no longer in the library. */
+    /** Deletes what was read, unless its series is pinned or a novel, and what's no longer in the library. */
     private suspend fun clean() {
-        for (c in chapters.withDownload(DownloadState.Done)) {
-            if (c.id in open.value) continue
-            val series = db.series().get(c.seriesId)
-            if (series == null || !series.inLibrary || c.read && !c.asked && !series.pinned) pages.deleteDownload(c)
-        }
+        chapters.done().filter { it.id !in open.value }.forEach { pages.deleteDownload(it) }
     }
 
     /** The user wants this chapter, whatever else there is to load. */
@@ -185,6 +185,8 @@ class Downloads(
                 load(next)
                 strikes.remove(source)
                 _problems.update { it - next.seriesId }
+                // Text is small, so nothing else slows this down. Fifty chapters in a row would look like an attack.
+                if (db.series().get(next.seriesId)?.novel == true) delay(NOVEL_PAUSE)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -231,6 +233,7 @@ class Downloads(
 
     companion object {
         private const val WORK = "downloads"
+        private const val NOVEL_PAUSE = 700L
         /** Downloads stop before the phone is really full, so nothing else on it gets into trouble. */
         private const val SPARE = 500L * 1024 * 1024
     }

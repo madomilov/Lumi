@@ -10,6 +10,7 @@ import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.lumi.lumi
 import app.lumi.data.LumiSettingsSerializer
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -47,7 +48,7 @@ class SourceSettingsTest {
         override fun getApplicationContext(): Context = this
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val manager = SourceManager(context, DataStoreFactory.create(LumiSettingsSerializer, scope = scope) { File(root, "settings.json") }, scope)
+    private val manager = SourceManager(context, DataStoreFactory.create(LumiSettingsSerializer, scope = scope) { File(root, "settings.json") }, scope, app.lumi.novels)
     private val chosen = mutableMapOf<String, JsonElement?>()
     private lateinit var source: ConfigurableSource
     private var before: Map<String, Any?> = emptyMap()

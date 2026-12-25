@@ -14,6 +14,7 @@ import app.lumi.data.Series
 import app.lumi.data.friendlyMessage
 import app.lumi.engine.label
 import app.lumi.library.SheetTitle
+import app.lumi.novels.isNovels
 import app.lumi.ui.Shell
 import app.lumi.ui.components.Icon
 import app.lumi.ui.components.Icons
@@ -22,9 +23,9 @@ import app.lumi.ui.components.Txt
 import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -38,7 +39,7 @@ fun Shell.changeSource(parts: AppParts, series: Series) = showSheet { LoadFrom(p
 
 @Composable
 private fun ColumnScope.LoadFrom(parts: AppParts, shell: Shell, series: Series) {
-    val others = remember { parts.sources.entries.value.orEmpty().filter { it.on && it.source.id != series.sourceId } }
+    val others = remember { parts.sources.entries.value.orEmpty().filter { it.on && it.source.id != series.sourceId && it.source.isNovels == series.novel } }
     val copies = remember { mutableStateMapOf<Long, Copy>() }
     val wanted = remember { Banners.plain(series.title) }
     LaunchedEffect(Unit) {

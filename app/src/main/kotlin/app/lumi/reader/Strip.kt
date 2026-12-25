@@ -2,10 +2,6 @@ package app.lumi.reader
 
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberScrollable2DState
 import androidx.compose.foundation.gestures.scrollable2D
 import androidx.compose.foundation.layout.Box
@@ -17,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -35,24 +30,17 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lumi.data.ChapterPage
 import app.lumi.data.PageState
@@ -65,13 +53,8 @@ import app.lumi.ui.theme.Ink
 import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiMotion
 import app.lumi.ui.theme.LumiType
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -99,26 +82,19 @@ sealed interface Piece {
     }
 }
 
-/** What's on screen: the chapter in the middle of it, and where the top of the screen is in that chapter. */
-data class Spot(val section: Section, val y: Float)
-
-/** Where everything in the strip is, how wide it is, and moving it. */
+/** Where all the pages are, how wide they are, and moving them. */
 @Stable
-class StripState(val list: LazyListState, private val model: ReaderModel) {
-    var view by mutableStateOf(IntSize.Zero)
+class PageStrip(list: LazyListState, private val model: ReaderModel) : StripState<Section>(list) {
     var width by mutableIntStateOf(0)
         private set
     private var pan by mutableFloatStateOf(0f)
     var zoom by mutableFloatStateOf(1f)
         private set
 
-    /** True while the map is being dragged. */
-    var dragging by mutableStateOf(false)
-
     val left: Int get() = if (width <= view.width) (view.width - width) / 2 else pan.roundToInt()
 
     /** The height of the screen in strip widths. */
-    val screen: Float get() = if (width == 0) 1f else view.height.toFloat() / width
+    override val screen: Float get() = if (width == 0) 1f else view.height.toFloat() / width
 
     val pieces: List<Piece> by derivedStateOf {
         model.sections.flatMap { s ->
@@ -137,7 +113,7 @@ class StripState(val list: LazyListState, private val model: ReaderModel) {
     }
 
     /** The chapter at [at] pixels from the top of the screen, and how far down that chapter [from] is. */
-    fun spot(at: Float, from: Float = 0f): Spot? {
+    fun spot(at: Float, from: Float = 0f): Spot<Section>? {
         if (width == 0) return null
         val items = list.layoutInfo.visibleItemsInfo
         val item = items.find { at < it.offset + it.size } ?: items.lastOrNull() ?: return null
@@ -145,13 +121,9 @@ class StripState(val list: LazyListState, private val model: ReaderModel) {
         return Spot(piece.section, top(piece) + (from - item.offset) / width)
     }
 
-    val now: Spot? by derivedStateOf { spot(view.height * .5f) }
+    override val now: Spot<Section>? by derivedStateOf { spot(view.height * .5f) }
 
-    /** How far through the chapter, from 0 to 1. */
-    fun progress(spot: Spot): Float = (spot.y / (spot.section.height - screen).coerceAtLeast(.001f)).coerceIn(0f, 1f)
-
-    /** Puts [y] of a chapter at [at] pixels from the top of the screen. */
-    fun goTo(section: Section, y: Float, at: Float = 0f) {
+    override fun goTo(section: Section, y: Float, at: Float) {
         val pieces = pieces
         val end = section.height
         val index: Int
@@ -223,14 +195,12 @@ val PageFrame = Pencil(
 )
 
 /** The pages, one under the other, with what comes after each chapter. */
-@OptIn(FlowPreview::class)
 @Composable
-fun Strip(model: ReaderModel, strip: StripState, prefs: ReaderSettings, end: @Composable (Section) -> Unit) {
+fun Strip(model: ReaderModel, strip: PageStrip, prefs: ReaderSettings, end: @Composable (Section) -> Unit) {
     val calm = Lumi.calm
     val scope = rememberCoroutineScope()
     val settings by rememberUpdatedState(prefs)
     val base = (strip.view.width * prefs.stripWidth).roundToInt()
-    val density = LocalDensity.current
     val list = strip.list
 
     LaunchedEffect(base) { strip.resize(base) }
@@ -251,10 +221,6 @@ fun Strip(model: ReaderModel, strip: StripState, prefs: ReaderSettings, end: @Co
             section.startAt = null
         }
     }
-    // Next, previous and the chapter list.
-    LaunchedEffect(strip) {
-        snapshotFlow { model.goTo }.collect { if (it != null) { strip.goTo(it, 0f); model.goTo = null } }
-    }
 
     // Loads what's near. While the map is dragged past pages, only where it rests.
     LaunchedEffect(strip) {
@@ -268,115 +234,19 @@ fun Strip(model: ReaderModel, strip: StripState, prefs: ReaderSettings, end: @Co
             strip.ahead(4).forEach { model.slices.load(it.image, it.index) }
         }
     }
-    // Starts the next chapter before this one ends.
-    LaunchedEffect(strip) {
-        snapshotFlow {
-            val last = model.sections.lastOrNull()
-            val now = strip.now
-            settings.flowIntoNext && last?.pages != null && last.startAt == null && now?.section === last && now.y + strip.screen * 2.5f > last.height
-        }.distinctUntilChanged().collect { if (it) model.flow() }
-    }
-    LaunchedEffect(strip) {
-        snapshotFlow {
-            val now = strip.now
-            model.sections.filter { s ->
-                // The bottom of the strip came on screen, or is already above it.
-                when {
-                    now == null || s.pages == null || s.startAt != null -> false
-                    now.section === s -> now.y + strip.screen >= s.height - .01f && s.images.containsKey(s.pages!!.pages.lastIndex)
-                    else -> model.sections.indexOf(s) < model.sections.indexOf(now.section)
-                }
-            }
-        }.distinctUntilChanged().collect { it.forEach(model::finished) }
-    }
-    fun save() {
-        val now = strip.now ?: return
-        val s = now.section
-        if (s.pages == null) return
-        val y = now.y.coerceIn(0f, s.height)
-        val page = s.pageAt(y)
-        model.save(s, Place(page, ((y - s.tops[page]) / (s.tops[page + 1] - s.tops[page])).coerceIn(0f, 1f)), strip.progress(now))
-    }
-    LaunchedEffect(strip) { snapshotFlow { strip.now }.debounce(400).collect { save() } }
-    LifecycleStartEffect(strip) { onStopOrDispose { save() } }
-
     val drag = rememberScrollable2DState { strip.drag(it) }
-    LaunchedEffect(strip) {
-        snapshotFlow { list.isScrollInProgress || drag.isScrollInProgress }.filter { it }.collect { model.controls = false }
-    }
-    LaunchedEffect(model.auto) {
-        if (!model.auto) return@LaunchedEffect
-        while (true) {
-            try {
-                list.scroll {
-                    var last = withFrameNanos { it }
-                    while (true) {
-                        val now = withFrameNanos { it }
-                        scrollBy((now - last) / 1e9f * settings.autoScrollSpeed * density.density)
-                        last = now
-                        if (!list.canScrollForward) break
-                    }
-                }
-                model.auto = false
-                model.controls = true
-                return@LaunchedEffect
-            } catch (e: CancellationException) {
-                // A finger moved the strip. Goes on from there once it lets go.
-                currentCoroutineContext().ensureActive()
-                // At least one frame, because a finger can hold the strip before it counts as scrolling.
-                do withFrameNanos { } while (list.isScrollInProgress)
-            }
-        }
-    }
-
-    fun toggle() {
-        if (model.auto) { model.auto = false; model.controls = true } else model.controls = !model.controls
-    }
+    Scrolling(model, strip, prefs, prefs.autoScrollSpeed) { drag.isScrollInProgress }
     val (paper, _) = prefs.background.colours
     LazyColumn(
         Modifier.fillMaxSize().background(paper).onSizeChanged { strip.view = it }
-            .semantics { onClick("Show or hide the controls") { toggle(); true } }
-            // A strip that scrolls by itself takes every touch as a hand on it, so a tap has to be caught earlier.
-            .pointerInput(strip) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (!model.auto) return@awaitEachGesture
-                    val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                        while (true) {
-                            val c = awaitPointerEvent(PointerEventPass.Initial).changes.first()
-                            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull null
-                            if (!c.pressed) return@withTimeoutOrNull c
-                        }
-                        @Suppress("UNREACHABLE_CODE") null
-                    }
-                    if (up != null) { up.consume(); toggle() }
-                }
-            }
-            .pointerInput(strip) {
-                detectTapGestures(
-                    onDoubleTap = { p ->
-                        model.controls = false
-                        scope.launch { strip.zoomAt(p, (strip.view.width * settings.stripWidth).roundToInt(), calm) }
-                    },
-                    onTap = { p ->
-                        val y = p.y / size.height
-                        if (settings.tapToMove && !model.auto && !model.controls && (y < .25f || y > .75f)) {
-                            val by = (if (y > .5f) 1 else -1) * size.height * .78f
-                            scope.launch { if (calm) list.scroll { scrollBy(by) } else list.animateScrollBy(by) }
-                        } else {
-                            toggle()
-                        }
-                    },
-                )
+            .readerTaps(model, strip, prefs) { p ->
+                model.controls = false
+                scope.launch { strip.zoomAt(p, (strip.view.width * settings.stripWidth).roundToInt(), calm) }
             }
             .scrollable2D(drag, enabled = strip.zoom > 1f)
             // Until it's at the right spot, the pencil page behind it shows.
             .graphicsLayer { alpha = if (model.sections.any { it.startAt != null }) 0f else 1f }
-            .drawWithContent {
-                drawContent()
-                if (settings.warmth > 0) drawRect(Warm, alpha = settings.warmth * .5f, blendMode = BlendMode.Multiply)
-                if (settings.brightness < 1) drawRect(Color.Black, alpha = (1 - settings.brightness) * .8f)
-            },
+            .readerLight(prefs),
         state = list,
         userScrollEnabled = strip.zoom <= 1f,
     ) {
@@ -390,10 +260,8 @@ fun Strip(model: ReaderModel, strip: StripState, prefs: ReaderSettings, end: @Co
     }
 }
 
-private val Warm = Color(0xFFFF8A1F)
-
 /** Measures at the strip's width and places it where the strip is, without composing again. */
-private fun Modifier.inStrip(strip: StripState, height: (width: Int) -> Int) = layout { measurable, _ ->
+private fun Modifier.inStrip(strip: PageStrip, height: (width: Int) -> Int) = layout { measurable, _ ->
     val w = strip.width
     val h = height(w)
     val p = measurable.measure(Constraints.fixed(w, h))
@@ -401,7 +269,7 @@ private fun Modifier.inStrip(strip: StripState, height: (width: Int) -> Int) = l
 }
 
 @Composable
-private fun SlicePiece(strip: StripState, cache: SliceCache, piece: Piece.Slice) {
+private fun SlicePiece(strip: PageStrip, cache: SliceCache, piece: Piece.Slice) {
     val image = piece.image
     val slice = piece.index
     var bitmap by remember(image, slice) { mutableStateOf(cache.get(image, slice)) }
@@ -420,7 +288,7 @@ private fun SlicePiece(strip: StripState, cache: SliceCache, piece: Piece.Slice)
 }
 
 @Composable
-private fun FramePiece(strip: StripState, page: ChapterPage, onRetry: () -> Unit) {
+private fun FramePiece(strip: PageStrip, page: ChapterPage, onRetry: () -> Unit) {
     val state by page.state.collectAsStateWithLifecycle()
     Box(Modifier.inStrip(strip) { (it * Section.FRAME).roundToInt() }.background(Color.White), contentAlignment = Alignment.Center) {
         PencilSketch(PageFrame, Modifier.fillMaxSize())

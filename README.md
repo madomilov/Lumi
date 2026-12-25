@@ -1,10 +1,11 @@
 # Lumi
 
-A personal Android reader for manhwa and manhua. It comes without any sources: you add your own.
+A personal Android reader for manhwa, manhua and novels. It comes without any sources: you add your own. Novels can also come from EPUB files.
 
 - [PLAN.md](PLAN.md): what version 1 does and the order it's built in.
 - [DESIGN.md](DESIGN.md): how it looks and behaves.
-- [NOTICE](NOTICE): the parts that come from Mihon, with credit.
+- [DECISIONS.md](DECISIONS.md): what was decided while building it, and why.
+- [NOTICE](NOTICE): the parts that come from other projects, with credit.
 
 ## Build
 
@@ -30,5 +31,6 @@ adb shell am instrument -w app.lumi.test/androidx.test.runner.AndroidJUnitRunner
 |---|---|
 | `app` | The app |
 | `source-api` | The interface that source plugins are written against, from Mihon |
-| `testsource` | Two pretend sources with drawn pages, for testing |
+| `testsource` | Two pretend sources with drawn pages and a made-up site with novels, for testing |
+| `tools/novel-runtime` | The libraries that novel sources expect, packed into the app with `npm ci --ignore-scripts && npm run build` |
 | `design` | The clickable prototype and its screenshots |

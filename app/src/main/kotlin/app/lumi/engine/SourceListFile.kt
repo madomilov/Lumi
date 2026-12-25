@@ -1,10 +1,14 @@
 package app.lumi.engine
 
+import app.lumi.novels.NovelHeader
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNames
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import java.io.ByteArrayInputStream
@@ -23,8 +27,10 @@ data class ListedPlugin(
     /** Names of its sources, when they differ from [name]. */
     val sourceNames: List<String>,
     val adult: Boolean,
+    /** It's a script that brings novels. */
+    val novels: Boolean = false,
 ) {
-    val works: Boolean get() = libVersion != null && libVersion in PluginLoader.LIB_VERSIONS
+    val works: Boolean get() = novels || libVersion != null && libVersion in PluginLoader.LIB_VERSIONS
 }
 
 /** A list of plugins at a link, made by someone else. */
@@ -41,7 +47,7 @@ class NotAList(message: String = "There's no source at that link.") : Exception(
 
 /**
  * Reads the list formats of Mihon v0.21.3: the old one, spread over two files, and the new one, as JSON or Protobuf,
- * possibly zipped. The specification is index.proto in mihonapp/extensions-lib.
+ * possibly zipped. The specification is index.proto in mihonapp/extensions-lib. Also LNReader's, for novels.
  *
  * @param fetch gets another file that the list points to
  */
@@ -58,7 +64,7 @@ class SourceListReader(private val fetch: suspend (String) -> ByteArray) {
         return try {
             when (bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()?.toChar()) {
                 null, '<' -> throw NotAList()
-                '[' -> {
+                '[' -> novels(link, bytes) ?: run {
                     val base = link.substringBeforeLast('/')
                     // The name and key are in a second file. Without it the list still works.
                     val about = runCatching { json.decodeFromString<OldAbout>(fetch("$base/repo.json").text()) }.getOrNull()
@@ -94,6 +100,23 @@ class SourceListReader(private val fetch: suspend (String) -> ByteArray) {
         }
         return SourceList(link, about?.name ?: hostOf(link), about?.signingKeyFingerprint.asKey(), plugins)
     }
+
+    /** Null if it isn't a list of novel sources. They have an id and a site, and the others have a package. */
+    private fun novels(link: String, bytes: ByteArray): SourceList? {
+        val all = json.parseToJsonElement(bytes.text()).jsonArray
+        if (all.isEmpty() || all.any { (it as? JsonObject)?.keys?.containsAll(setOf("id", "site", "url")) != true }) return null
+        val listed = json.decodeFromJsonElement<List<NovelPlugin>>(all)
+        val languages = listed.map { it.lang }.distinct().associateWith(NovelHeader::languageCode)
+        val plugins = listed.map { p ->
+            ListedPlugin(p.name, NovelHeader.packageOf(p.id), resolve(link, p.url), p.version, NovelHeader.versionCode(p.version), null, listOf(languages.getValue(p.lang)), emptyList(), adult = false, novels = true)
+        }
+        // On GitHub the address says whose list it is, and the site's name doesn't.
+        val owner = java.net.URI(link).takeIf { it.host == "raw.githubusercontent.com" }?.path?.split('/')?.getOrNull(1)
+        return SourceList(link, owner ?: hostOf(link), null, plugins)
+    }
+
+    @Serializable
+    private class NovelPlugin(val id: String, val name: String, val url: String, val version: String, val lang: String = "")
 
     private suspend fun new(link: String, index: NewIndex): SourceList {
         val plugins = index.extensionList ?: index.extensionListUrl?.let { url ->

@@ -1,0 +1,220 @@
+package app.lumi.reader
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.lumi.AppParts
+import app.lumi.data.Chapter
+import app.lumi.data.Series
+import app.lumi.data.after
+import app.lumi.data.before
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+
+/** A place in a chapter: the page or the paragraph, and how far down it from 0 to 1. */
+data class Place(val page: Int, val offset: Float)
+
+/** One chapter in the strip, whether it's pages or text. */
+@Stable
+abstract class OpenChapter(val chapter: Chapter, internal val scope: CoroutineScope) {
+    var problem by mutableStateOf<Throwable?>(null)
+        internal set
+
+    /** Where to go once that part is ready. Null when the reader is already there. */
+    var startAt by mutableStateOf<Place?>(null)
+        internal set
+    var read by mutableStateOf(chapter.read)
+        internal set
+
+    /** Whether it's known what's in it. Until then something else stands in for it. */
+    abstract val ready: Boolean
+
+    /** Whether the last bit of it is really there, so that reaching it counts as having read it. */
+    abstract val complete: Boolean
+    abstract val onPhone: Boolean
+
+    /** In whatever the strip measures in. */
+    abstract val height: Float
+    abstract fun placeAt(y: Float): Place
+
+    /** What has to be closed once it's out of the strip. */
+    internal open suspend fun close() {}
+}
+
+/** What's on screen: the chapter in the middle of it, and where the top of the screen is in that chapter. */
+data class Spot<S : OpenChapter>(val section: S, val y: Float)
+
+/** Where everything in the strip is, and moving it. */
+@Stable
+abstract class StripState<S : OpenChapter>(val list: LazyListState) {
+    var view by mutableStateOf(IntSize.Zero)
+
+    /** True while the map is being dragged. */
+    var dragging by mutableStateOf(false)
+
+    /** The height of the screen, measured like [OpenChapter.height]. */
+    abstract val screen: Float
+    abstract val now: Spot<S>?
+
+    /** The chapter on screen. It changes far less often than [now]. */
+    val section: S? by derivedStateOf { now?.section }
+
+    /** Puts [y] of a chapter at [at] pixels from the top of the screen. */
+    abstract fun goTo(section: S, y: Float, at: Float = 0f)
+
+    /** Goes to the beginning of a chapter. */
+    open fun start(section: S) = goTo(section, 0f)
+
+    /** How far through the chapter, from 0 to 1. */
+    fun progress(spot: Spot<S>): Float = (spot.y / (spot.section.height - screen).coerceAtLeast(.001f)).coerceIn(0f, 1f)
+}
+
+/** The chapters that are open, one after the other, and everything the bars around them need. */
+abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private val first: Long) : ViewModel() {
+    var series by mutableStateOf<Series?>(null)
+        private set
+
+    /** All chapters in reading order. */
+    var chapters by mutableStateOf<List<Chapter>>(emptyList())
+        private set
+
+    /** The chapters in the strip, one after the other. */
+    val sections = mutableStateListOf<S>()
+
+    /** Set when the chapter can't even be found. */
+    var problem by mutableStateOf<Throwable?>(null)
+        private set
+    var controls by mutableStateOf(true)
+    var auto by mutableStateOf(false)
+
+    /** When something asks for a chapter that's already in the strip, the strip scrolls to it. */
+    var goTo by mutableStateOf<S?>(null)
+
+    protected abstract fun make(chapter: Chapter, scope: CoroutineScope): S
+
+    /** Finds out what's in it. What it starts in this scope ends when the chapter leaves the strip. */
+    protected abstract suspend fun CoroutineScope.fill(section: S, resume: Boolean)
+
+    /** Every chapter is about to leave the strip at once. */
+    protected open fun startingOver() {}
+
+    /** Subclasses call this once they're ready for it. */
+    fun start() {
+        problem = null
+        viewModelScope.launch {
+            try {
+                val chapter = parts.database.chapters().get(first) ?: throw java.io.IOException("This chapter is gone.")
+                launch { parts.library.series(chapter.seriesId).collect { series = it } }
+                chapters = parts.library.chaptersOnce(chapter.seriesId)
+                launch { parts.library.chapters(chapter.seriesId).collect { chapters = it } }
+                launch { parts.visited.collect { id -> if (id == series?.sourceId) sections.filter { it.problem != null }.forEach(::retry) } }
+                if (sections.isEmpty()) show(chapter)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                problem = e
+            }
+        }
+    }
+
+    fun after(chapter: Chapter): Chapter? = chapters.after(chapter)
+    fun before(chapter: Chapter): Chapter? = chapters.before(chapter)
+
+    /** Opens a chapter: scrolls to it if it's in the strip, adds it if it comes right after, or starts the strip again. */
+    fun show(chapter: Chapter) {
+        auto = false
+        controls = true
+        sections.find { it.chapter.id == chapter.id }?.let { goTo = it; return }
+        val last = sections.lastOrNull()
+        if (last?.ready == true && after(last.chapter)?.id == chapter.id) {
+            goTo = add(chapter, resume = false)
+            return
+        }
+        sections.toList().forEach(::drop)
+        startingOver()
+        add(chapter, resume = true)
+    }
+
+    /** Adds the next chapter below the last one. */
+    fun flow() {
+        val last = sections.lastOrNull()?.takeIf { it.ready } ?: return
+        after(last.chapter)?.let { add(it, resume = false) }
+    }
+
+    private fun add(chapter: Chapter, resume: Boolean): S {
+        val section = make(chapter, viewModelScope + SupervisorJob(viewModelScope.coroutineContext[Job]))
+        sections += section
+        parts.downloads.opened(chapter.id)
+        load(section, resume)
+        parts.scope.launch { parts.library.touch(chapter.seriesId) }
+        return section
+    }
+
+    private fun load(section: S, resume: Boolean) {
+        section.problem = null
+        section.scope.launch {
+            try {
+                fill(section, resume)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                section.problem = e
+            }
+        }
+    }
+
+    fun retry(section: S) = load(section, resume = sections.size == 1)
+
+    /** Scrolled far enough that the first chapter can go. The strip stays where it is. */
+    fun arrived(section: S) {
+        if (sections.size > KEEP && sections.indexOf(section) >= KEEP - 1) drop(sections.first())
+    }
+
+    private fun drop(section: S) {
+        section.scope.cancel()
+        sections.remove(section)
+        parts.downloads.closed(section.chapter.id)
+        parts.scope.launch { section.close() }
+    }
+
+    /** Goes on after the reader closes, so the last bit is never lost. */
+    fun save(section: S, place: Place, progress: Float) {
+        if (section.startAt != null || section.read) return
+        parts.scope.launch { parts.library.savePlace(section.chapter, place.page, place.offset, if (progress < .01f) 0f else progress) }
+    }
+
+    fun finished(section: S) {
+        if (section.read) return
+        section.read = true
+        parts.scope.launch { parts.library.markRead(listOf(section.chapter)) }
+    }
+
+    fun setAlerts(on: Boolean) {
+        val s = series ?: return
+        parts.scope.launch {
+            parts.library.setAlerts(s.id, on)
+            if (on) parts.settings.updateData { it.copy(alerts = true) }
+        }
+    }
+
+    override fun onCleared() {
+        sections.toList().forEach(::drop)
+        startingOver()
+    }
+
+    private companion object {
+        const val KEEP = 3
+    }
+}

@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -54,6 +56,8 @@ import app.lumi.data.Chapter
 import app.lumi.data.numberText
 import app.lumi.data.short
 import app.lumi.data.title
+import app.lumi.novels.GoToChapter
+import app.lumi.novels.MANY_CHAPTERS
 import app.lumi.ui.components.ChapterNumber
 import app.lumi.ui.components.Icon
 import app.lumi.ui.components.IconButton
@@ -89,10 +93,10 @@ fun TopBar(chapter: Chapter?, series: String, onBack: () -> Unit, onSeries: () -
 }
 
 @Composable
-fun BottomBar(model: ReaderModel, section: Section?, onList: () -> Unit) {
+fun <S : OpenChapter> BottomBar(model: Reading<S>, section: S?, onList: () -> Unit) {
     val c = Lumi.colors
-    val before = section?.let(model::before)
-    val after = section?.let(model::after)
+    val before = section?.chapter?.let(model::before)
+    val after = section?.chapter?.let(model::after)
     Column(Modifier.fillMaxWidth().background(c.paper).tap(role = null) {}.navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(LumiShape.border).background(c.ink))
         Row(Modifier.fillMaxWidth().height(63.5.dp)) {
@@ -106,7 +110,7 @@ fun BottomBar(model: ReaderModel, section: Section?, onList: () -> Unit) {
                 val at = model.chapters.indexOfFirst { it.id == section?.chapter?.id }
                 if (at >= 0) Txt(if (model.chapters.size < 1000) "${at + 1} of ${model.chapters.size}" else "${at + 1}", style = number, maxLines = 1)
             }
-            BarButton(if (model.auto) "Stop scrolling" else "Scroll by itself", Modifier.weight(1f), section?.pages != null, on = model.auto, onClick = {
+            BarButton(if (model.auto) "Stop scrolling" else "Scroll by itself", Modifier.weight(1f), section?.ready == true, on = model.auto, onClick = {
                 model.auto = !model.auto
                 if (model.auto) model.controls = false
             }) { AutoLabel(if (model.auto) Icons.Pause else Icons.Play, if (model.auto) "Stop" else "Auto", if (model.auto) c.onBlue else c.ink) }
@@ -139,9 +143,9 @@ private fun BarButton(label: String, modifier: Modifier, enabled: Boolean, on: B
 
 /** Progress through the chapter on the right edge, for when the controls are hidden. */
 @Composable
-fun Thread(strip: StripState, modifier: Modifier = Modifier) {
+fun <S : OpenChapter> Thread(strip: StripState<S>, modifier: Modifier = Modifier) {
     Canvas(modifier.width(4.dp).fillMaxHeight()) {
-        val f = strip.now?.takeIf { it.section.pages != null }?.let(strip::progress) ?: return@Canvas
+        val f = strip.now?.takeIf { it.section.ready }?.let(strip::progress) ?: return@Canvas
         drawRect(Ink.copy(alpha = .25f))
         val h = size.height * f
         if (h > 0) {
@@ -152,19 +156,30 @@ fun Thread(strip: StripState, modifier: Modifier = Modifier) {
 }
 
 /**
- * The whole chapter in small, with a frame around the part on screen. Drag it to move. A chapter too
- * long to fit keeps a width that can still be read, and the map slides along with the place in it.
+ * The whole chapter in small, with a frame around the part on screen. Drag it to move. When the small one is still
+ * taller than the room for it, it slides along with the place in the chapter.
+ *
+ * @param paper the colour behind it
+ * @param shape its size in pixels, for a room of a given height
+ * @param draw draws the small chapter
  */
 @Composable
-fun ChapterMap(strip: StripState, section: Section, modifier: Modifier = Modifier) {
+fun <S : OpenChapter> ChapterMap(
+    strip: StripState<S>,
+    section: S,
+    paper: Color,
+    line: Color,
+    shape: Density.(room: Float) -> Size,
+    modifier: Modifier = Modifier,
+    draw: DrawScope.() -> Unit,
+) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.width(62.dp).fillMaxHeight()) {
         val room = constraints.maxHeight.toFloat()
-        val widest = with(density) { 52.dp.toPx() }
-        val narrowest = with(density) { 40.dp.toPx() }
         val tall by rememberUpdatedState(section.height)
-        val width = (room / section.height).coerceIn(narrowest, widest)
-        val whole = section.height * width
+        val small = density.shape(room)
+        val whole = small.height
+        val scale = whole / section.height
         val shown = minOf(whole, room)
         val slide = { (whole - shown) * (strip.now?.takeIf { it.section === section }?.let(strip::progress) ?: 0f) }
         val seen by rememberUpdatedState(shown)
@@ -195,39 +210,26 @@ fun ChapterMap(strip: StripState, section: Section, modifier: Modifier = Modifie
                 },
             contentAlignment = Alignment.TopEnd,
         ) {
-            val w = with(density) { width.toDp() }
-            val line = LumiShape.border
+            val w = with(density) { small.width.toDp() }
+            val border = LumiShape.border
             Box(
                 Modifier.size(w, with(density) { shown.toDp() }).drawBehind {
                     val edge = 5.dp.toPx()
-                    drawRect(Color.White, Offset(-edge, -edge), Size(size.width + 2 * edge, size.height + 2 * edge))
+                    drawRect(paper, Offset(-edge, -edge), Size(size.width + 2 * edge, size.height + 2 * edge))
                 },
             ) {
                 Box(Modifier.fillMaxSize().clipToBounds()) {
                     Canvas(Modifier.width(w).requiredHeight(with(density) { whole.toDp() }).align(Alignment.TopStart).graphicsLayer { translationY = (whole - shown) / 2 - slide() }) {
-                        val tops = section.tops
-                        for (i in 0 until tops.size - 1) {
-                            val y = (tops[i] * width).roundToInt()
-                            val h = (tops[i + 1] * width).roundToInt() - y
-                            val thumb = section.thumbs[i]
-                            if (thumb != null) {
-                                drawImage(thumb, dstOffset = IntOffset(0, y), dstSize = IntSize(size.width.roundToInt(), h))
-                            } else {
-                                val b = 1.7.dp.toPx()
-                                val gap = 3.dp.toPx()
-                                drawRect(Color(0xFF3F9FC4), Offset(gap, y + gap), Size(size.width - 2 * gap, h - 2 * gap), style = Stroke(b))
-                                drawLine(Color(0x993F9FC4), Offset(gap, y + gap), Offset(size.width - gap, y + h - gap), b / 2)
-                            }
-                        }
+                        draw()
                     }
                 }
                 Canvas(Modifier.fillMaxSize()) {
-                    val b = line.toPx()
-                    drawRect(Ink, Offset(-b / 2, -b / 2), Size(size.width + b, size.height + b), style = Stroke(b))
+                    val b = border.toPx()
+                    drawRect(line, Offset(-b / 2, -b / 2), Size(size.width + b, size.height + b), style = Stroke(b))
                     val now = strip.now?.takeIf { it.section === section } ?: return@Canvas
                     val s = slide()
-                    val from = (now.y * width - s).coerceIn(0f, size.height)
-                    val to = ((now.y + strip.screen) * width - s).coerceIn(0f, size.height)
+                    val from = (now.y * scale - s).coerceIn(0f, size.height)
+                    val to = ((now.y + strip.screen) * scale - s).coerceIn(0f, size.height)
                     val least = 12.dp.toPx()
                     val high = (to - from).coerceAtLeast(least)
                     val y = from.coerceAtMost(size.height - high)
@@ -244,10 +246,34 @@ fun ChapterMap(strip: StripState, section: Section, modifier: Modifier = Modifie
     }
 }
 
+/** The pages of a chapter in small. */
+@Composable
+fun PagesMap(strip: PageStrip, section: Section) = ChapterMap(
+    strip, section, Color.White, Ink,
+    // One that's too long to fit keeps a width that can still be recognised.
+    shape = { room -> (room / section.height).coerceIn(40.dp.toPx(), 52.dp.toPx()).let { Size(it, section.height * it) } },
+) {
+    val tops = section.tops
+    for (i in 0 until tops.size - 1) {
+        val y = (tops[i] * size.width).roundToInt()
+        val h = (tops[i + 1] * size.width).roundToInt() - y
+        val thumb = section.thumbs[i]
+        if (thumb != null) {
+            drawImage(thumb, dstOffset = IntOffset(0, y), dstSize = IntSize(size.width.roundToInt(), h))
+        } else {
+            val b = 1.7.dp.toPx()
+            val gap = 3.dp.toPx()
+            drawRect(Color(0xFF3F9FC4), Offset(gap, y + gap), Size(size.width - 2 * gap, h - 2 * gap), style = Stroke(b))
+            drawLine(Color(0x993F9FC4), Offset(gap, y + gap), Offset(size.width - gap, y + h - gap), b / 2)
+        }
+    }
+}
+
 /** Every chapter, newest first, opened at the one on screen. */
 @Composable
-fun ColumnScope.ChapterList(chapters: List<Chapter>, current: Long?, title: Boolean = true, onPick: (Chapter) -> Unit) {
+fun ColumnScope.ChapterList(chapters: List<Chapter>, current: Long?, title: Boolean = true, find: Boolean = false, onPick: (Chapter) -> Unit) {
     if (title) Txt("Chapters", Modifier.padding(start = LumiShape.margin, end = LumiShape.margin, bottom = 8.dp), LumiType.sheetTitle)
+    if (find && chapters.size > MANY_CHAPTERS) GoToChapter(chapters, onGo = onPick)
     val newest = chapters.asReversed()
     val high = LocalConfiguration.current.screenHeightDp
     val at = newest.indexOfFirst { it.id == current }.coerceAtLeast(0)

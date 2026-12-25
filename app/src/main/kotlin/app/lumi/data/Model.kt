@@ -30,7 +30,7 @@ data class Series(
     /** Extra data that sources for plugin version 1.6 keep with a series, as JSON. */
     val memo: String = "{}",
     val inLibrary: Boolean = false,
-    /** Pinned series keep their downloads after reading. */
+    /** Pinned series keep their downloads after reading. A pinned novel is on the phone from the first chapter to the last. */
     val pinned: Boolean = false,
     val alerts: Boolean = true,
     /** Times are in milliseconds, and 0 means never. */
@@ -46,13 +46,17 @@ data class Series(
     val bannerX: Float? = null,
     /** When AniList was last asked, so a series without a banner isn't asked about every time. */
     val bannerCheckedAt: Long = 0,
+    /** Text instead of pages. */
+    @ColumnInfo(defaultValue = "0") val novel: Boolean = false,
+    /** The colour of its spine on the shelf, taken from the cover once that was seen. */
+    val spine: Int? = null,
 )
 
 @Serializable
 @Entity(
     tableName = "chapters",
     foreignKeys = [ForeignKey(Series::class, ["id"], ["seriesId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("seriesId", "url", unique = true), Index("download")],
+    indices = [Index("seriesId", "url", unique = true), Index("seriesId", "position"), Index("download")],
 )
 data class Chapter(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -70,7 +74,7 @@ data class Chapter(
     val read: Boolean = false,
     /** Found by a check after the series was added, and not read yet. Shown as "New". */
     val fresh: Boolean = false,
-    /** Where the reader stopped: the page, and how far down that page from 0 to 1. */
+    /** Where the reader stopped: the page, and how far down that page from 0 to 1. In a novel, the paragraph. */
     val page: Int = 0,
     val pageOffset: Float = 0f,
     /** How far through the whole chapter, from 0 to 1. Only for showing. */

@@ -66,7 +66,7 @@ class SpeedTest {
     private val source = StrictSource()
     private val turns = Turns()
     private val library = LibraryRepository(db, { source }, { _, _ -> false }, turns)
-    private val pages = PageStore(context, db, { source }, turns)
+    private val pages = PageStore(context, db, { source }, turns) { _, url -> app.lumi.network.picture(source, url) }
     private val covers = ImageLoader.Builder(app).components { add(SourceImage.Factory(app.lumi.network, { source }, turns)) }.diskCache(null).memoryCache(null).build()
 
     @After fun tidy() {

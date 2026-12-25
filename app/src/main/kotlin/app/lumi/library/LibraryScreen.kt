@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,10 +26,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,14 +45,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lumi.data.SeriesCard
 import app.lumi.lumi
+import app.lumi.novels.ShelfPage
+import app.lumi.novels.isNovels
+import app.lumi.settings.rememberRestore
 import app.lumi.sources.rememberAddSource
 import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
 import app.lumi.ui.StatusStrip
+import app.lumi.ui.components.BoxButton
 import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.EmptyPage
-import app.lumi.settings.rememberRestore
-import app.lumi.ui.components.BoxButton
 import app.lumi.ui.components.Icons
 import app.lumi.ui.components.LinkButton
 import app.lumi.ui.components.Pencil
@@ -86,7 +89,10 @@ private const val HANG = 26
 fun LibraryScreen() {
     val parts = LocalContext.current.lumi
     val model = viewModel { LibraryModel(parts) }
+    val novels by model.novels.collectAsStateWithLifecycle()
     val cards by model.cards.collectAsStateWithLifecycle()
+    val books by model.books.collectAsStateWithLifecycle()
+    if (novels ?: return) return ShelfPage(model, books ?: return) { Header(novels = true) }
     val all = cards ?: return
     if (all.isEmpty()) Blank() else Page(model, all)
 }
@@ -165,7 +171,7 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
             item(key = "caught up") { CaughtUpHead(page.ink.isNotEmpty(), if (hero == null) ideas.overhang else page.overhang) }
             items(page.ink, key = { "ink ${it.panels.first().item.series.id}" }) { RowOf(it) }
         }
-        Header(Modifier.layout { measurable, limits ->
+        Header(novels = false, Modifier.layout { measurable, limits ->
             // Scrolls away with the page.
             val content = measurable.measure(limits)
             val up = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else Int.MAX_VALUE / 2
@@ -177,14 +183,15 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
 
 private fun androidx.compose.foundation.lazy.LazyListState.density() = layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.size / 460f } ?: 3f
 
-/** Lumi's name and the settings button. */
+/** Lumi's name, its two halves and the settings button. */
 @Composable
-private fun Header(modifier: Modifier = Modifier) = Row(
+private fun Header(novels: Boolean, modifier: Modifier = Modifier) = Row(
     modifier.fillMaxWidth().statusBarsPadding().padding(14.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
 ) {
     val shell = LocalShell.current
     NameMark()
+    Sides(novels, Modifier.padding(horizontal = 9.dp).weight(1f, fill = false).widthIn(max = 226.dp).fillMaxWidth())
     BoxButton(Icons.Settings, "Settings", { shell.open(Screen.Settings) })
 }
 
@@ -239,7 +246,7 @@ private fun Blank() {
     val sources by LocalContext.current.lumi.sources.entries.collectAsStateWithLifecycle()
     val addSource = rememberAddSource()
     val restore = rememberRestore()
-    val count = sources?.count { it.on } ?: return
+    val count = sources?.count { it.on && !it.source.isNovels } ?: return
     val title = if (count > 0) "Nothing on the page yet" else "Your library starts blank"
     val text = if (count > 0) {
         "${if (count == 1) "1 source" else "$count sources"} ready. Search ${if (count == 1) "it" else "them"} and the series you add will fill these panels."
@@ -255,7 +262,7 @@ private fun Blank() {
                 LinkButton("Restore from a backup", restore, Modifier.padding(top = 8.dp))
             }
         }
-        Header()
+        Header(novels = false)
     }
 }
 

@@ -20,6 +20,8 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,9 +98,19 @@ class IdeasTest {
     }
 
     @After fun tidy() {
-        scope.cancel()
+        // Closing the database under a question that's still being answered would end the whole run.
+        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
         db.close()
         root.deleteRecursively()
+    }
+
+    @Test fun novelsDontCount() = runBlocking<Unit> {
+        add("Rust")
+        // Hundreds of chapters to read, and AniList must never hear of it.
+        val novel = add("A Long Novel", chapters = 900, unread = 800)
+        db.series().update(db.series().get(novel)!!.copy(novel = true))
+        assertTrue(start().settled { it.ideas.isNotEmpty() }.isNotEmpty())
+        assertEquals(listOf("Rust"), asked.toList())
     }
 
     @Test fun onlyWhatASourceHasTheBestFirst() = runBlocking<Unit> {

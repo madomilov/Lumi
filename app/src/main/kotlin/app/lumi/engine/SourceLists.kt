@@ -52,7 +52,7 @@ class SourceLists(
     val updates: StateFlow<Map<String, PluginUpdate>> = combine(manager.plugins, latest) { plugins, lists ->
         val have = plugins.orEmpty().filterIsInstance<Plugin.Ready>().associateBy { it.packageName }
         lists.flatMap { list -> list.plugins.map { PluginUpdate(it, list) } }
-            .filter { u -> have[u.plugin.packageName]?.let { u.plugin.works && u.plugin.versionCode > it.info.versionCode } == true }
+            .filter { u -> have[u.plugin.packageName]?.let { u.plugin.works && u.plugin.versionCode > it.info.versionCode && (!it.novels || it.info.from == u.list.link) } == true }
             .groupBy { it.plugin.packageName }.mapValues { (_, some) -> some.maxBy { it.plugin.versionCode } }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
@@ -62,7 +62,7 @@ class SourceLists(
         problemWith(url)?.let { throw NotAList(it) }
         return withFile(url) { file ->
             val start = file.inputStream().use { it.readNBytesCompat(2) }
-            if (start.decodeToString() == "PK") Linked.File(manager.inspect(file.inputStream()))
+            if (start.decodeToString() == "PK" || url.toHttpUrlOrNull()?.encodedPath?.endsWith(".js") == true) Linked.File(manager.inspect(file.inputStream()))
             else Linked.List(reader.read(url, file.readBytes()).also { opened[url] = it })
         }
     }
@@ -74,7 +74,7 @@ class SourceLists(
     /** Gets a plugin from a list and adds it. What arrives has to be what the list promised. */
     suspend fun add(plugin: ListedPlugin, list: SourceList): Plugin {
         problemWith(plugin.file)?.let { throw NotAList("The list points to a file Lumi can't get safely.") }
-        val candidate = withFile(plugin.file) { manager.inspect(it.inputStream()) }
+        val candidate = withFile(plugin.file) { manager.inspect(it.inputStream(), plugin, list.link) }
         if (candidate.info.packageName != plugin.packageName || list.signer != null && list.signer !in candidate.info.signers) {
             candidate.discard()
             throw NotAList("That file isn't the one the list promised, so it wasn't added.")

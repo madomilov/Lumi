@@ -1,5 +1,5 @@
 Lumi
-A personal reader for manhwa and manhua.
+A personal reader for manhwa, manhua and novels.
 
 This app includes code from Mihon (https://github.com/mihonapp/mihon), release v0.21.3,
 Copyright the Mihon and Tachiyomi contributors, under the Apache License 2.0.
@@ -17,3 +17,13 @@ Changed by Lumi:
   Mihon's automatic Cloudflare solver is left out.
 - PluginLoader only loads plugins that the user added inside the app, and pins each plugin to the
   key it was first signed with.
+
+Novel sources use the format of LNReader (https://github.com/lnreader/lnreader and
+https://github.com/lnreader/lnreader-plugins), Copyright (c) 2021 Rajarshee Chatterjee, under the MIT License.
+The names a source can ask for, and the checks in tools/novel-runtime/src/libs.js, follow lnreader-plugins.
+
+app/src/main/assets/novels/core.js and more.js are packed from the libraries listed, with their licenses, in
+app/src/main/assets/novels/LICENSES.txt.
+
+Fonts, each under the SIL Open Font License in licenses/: Anek Latin, Shantell Sans, Literata and
+Atkinson Hyperlegible Next.

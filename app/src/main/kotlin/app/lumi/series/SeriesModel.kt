@@ -1,6 +1,5 @@
 package app.lumi.series
 
-import app.lumi.data.wantsPerson
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lumi.AppParts
 import app.lumi.data.friendlyMessage
+import app.lumi.data.wantsPerson
+import app.lumi.novels.NovelList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -25,6 +26,7 @@ class SeriesModel(private val parts: AppParts, private val id: Long) : ViewModel
     var asksPerson by mutableStateOf(false)
         private set
     var oldestFirst by mutableStateOf(false)
+    val novelList = NovelList()
 
     init {
         viewModelScope.launch { parts.visited.collect { if (it == series.value?.sourceId) refresh() } }

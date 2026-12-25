@@ -49,6 +49,7 @@ import app.lumi.data.numberText
 import app.lumi.data.short
 import app.lumi.data.title
 import app.lumi.lumi
+import app.lumi.novels.fromFiles
 import app.lumi.reader.ChapterList
 import app.lumi.ui.Shell
 import app.lumi.ui.components.ButtonKind
@@ -70,21 +71,26 @@ private fun Shell.add(parts: AppParts, seriesId: Long, startAt: Chapter?, caught
     hideSheet()
     parts.scope.launch {
         parts.library.add(seriesId, startAt, caughtUp)
-        val s = parts.settings.data.first()
+        val series = parts.library.series(seriesId).first()
+        val novel = series?.novel == true
+        // The library opens on the side it was added to.
+        val s = parts.settings.updateData { it.copy(novels = novel) }
+        val left = parts.library.chaptersOnce(seriesId).count { !it.read }
+        val next = if (!novel) "The next chapters" else if (left >= s.keepAheadNovels) "The next ${s.keepAheadNovels} chapters" else "The chapters you have left"
         val net = connection(parts.app).first()
         say(
             when {
                 caughtUp -> "Added. You're caught up."
-                s.downloadsPaused -> "Added to your library."
-                net == Connection.WiFi || net == Connection.Metered && !s.wifiOnly -> "Added. The next chapters are downloading."
-                else -> "Added. The next chapters will download over Wi-Fi."
+                s.downloadsPaused || left == 0 || series?.fromFiles == true -> "Added to your library."
+                net == Connection.WiFi || net == Connection.Metered && !s.wifiOnly -> "Added. $next are downloading."
+                else -> "Added. $next will download over Wi-Fi."
             },
         )
     }
 }
 
 /** What the user chose before the chapters were there. */
-private enum class Wish { Here, CaughtUp }
+internal enum class Wish { Here, CaughtUp }
 
 @Composable
 private fun ColumnScope.WhereAreYou(parts: AppParts, shell: Shell, seriesId: Long) {
@@ -121,7 +127,7 @@ private fun ColumnScope.WhereAreYou(parts: AppParts, shell: Shell, seriesId: Lon
 }
 
 /** What's in the number field. It outlives a failed try. */
-private class NumberState {
+internal class NumberState {
     var text by mutableStateOf(TextFieldValue("1", TextRange(0, 1)))
     var typed by mutableStateOf(false)
     var wish by mutableStateOf<Wish?>(null)
@@ -129,7 +135,10 @@ private class NumberState {
 
 /** The field is there and has the keyboard before the chapters are, so nobody has to wait to type. [all] is empty until then. */
 @Composable
-private fun ByNumber(all: List<Chapter>, state: NumberState, side: Modifier, onAdd: (Chapter?, caughtUp: Boolean) -> Unit) {
+internal fun ByNumber(
+    all: List<Chapter>, state: NumberState, side: Modifier, caughtUpToo: Boolean = true, onCancel: () -> Unit = {},
+    onAdd: (Chapter?, caughtUp: Boolean) -> Unit,
+) {
     val c = Lumi.colors
     val ready = all.isNotEmpty()
     var focused by remember { mutableStateOf(false) }
@@ -193,7 +202,8 @@ private fun ByNumber(all: List<Chapter>, state: NumberState, side: Modifier, onA
         maxLines = 2,
     )
     Row(side.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SlantButton("I'm caught up", { if (ready) onAdd(null, true) else state.wish = Wish.CaughtUp }, Modifier.weight(1f), enabled = state.wish == null, kind = ButtonKind.Soft)
+        if (!caughtUpToo) SlantButton("Cancel", onCancel, Modifier.weight(1f), kind = ButtonKind.Soft)
+        else SlantButton("I'm caught up", { if (ready) onAdd(null, true) else state.wish = Wish.CaughtUp }, Modifier.weight(1f), enabled = state.wish == null, kind = ButtonKind.Soft)
         SlantButton(
             if (chosen != null) "Add at ${chosen.numberText}" else "Add",
             { if (chosen != null) onAdd(chosen, false) else state.wish = Wish.Here },

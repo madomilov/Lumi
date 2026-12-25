@@ -39,6 +39,11 @@ data class LumiSettings(
     val downloadsPaused: Boolean = false,
     val wifiOnly: Boolean = true,
     val keepAhead: Int = 5,
+    /** The same for novels. Fifty chapters of text are smaller than one of pictures. */
+    val keepAheadNovels: Int = 50,
+    /** Which half of Lumi is open: novels or comics. */
+    val novels: Boolean = false,
+    val text: TextSettings = TextSettings(),
     val dailyBackup: Boolean = true,
     /** The folder the user picked, as a content address. Null until they pick one. */
     val backupFolder: String? = null,
@@ -57,7 +62,10 @@ data class LumiSettings(
     val suggest: Boolean = true,
     /** What the user doesn't want suggested again, by AniList's ids. */
     val notForMe: Set<Long> = emptySet(),
-)
+) {
+    /** How many chapters of [series] stay ready to read. */
+    fun aheadOf(series: Series) = if (series.novel) keepAheadNovels else keepAhead
+}
 
 @Serializable
 data class ReaderSettings(
@@ -74,6 +82,23 @@ data class ReaderSettings(
     val tapToMove: Boolean = false,
     val keepScreenOn: Boolean = true,
 )
+
+/** How novels look in the reader. What isn't here is shared with comics. */
+@Serializable
+data class TextSettings(
+    val font: TextFont = TextFont.Book,
+    /** In sp, from 15 to 28. */
+    val size: Float = 19f,
+    /** Times the size, from 1.3 to 2. */
+    val spacing: Float = 1.6f,
+    /** On each side, in dp, from 12 to 48. */
+    val margin: Float = 24f,
+    /** In dp per second. Text needs a slower pace than pictures. */
+    val autoScrollSpeed: Float = 15f,
+)
+
+@Serializable
+enum class TextFont { Book, Lumi, Clear }
 
 @Serializable
 enum class ReaderBackground { White, Grey, Black }
@@ -96,23 +121,28 @@ object LumiSettingsSerializer : Serializer<LumiSettings> {
  * Reader settings that change at once while a slider moves, and are saved a moment later.
  * Null while they load.
  */
-class ReaderPrefs(private val store: DataStore<LumiSettings>, private val scope: CoroutineScope) {
-    private val _now = MutableStateFlow<ReaderSettings?>(null)
-    val now: StateFlow<ReaderSettings?> = _now.asStateFlow()
+class QuickSettings<T : Any>(
+    private val store: DataStore<LumiSettings>,
+    private val scope: CoroutineScope,
+    from: (LumiSettings) -> T,
+    private val into: LumiSettings.(T) -> LumiSettings,
+) {
+    private val _now = MutableStateFlow<T?>(null)
+    val now: StateFlow<T?> = _now.asStateFlow()
     private var saving: Job? = null
 
     init {
         // Also picks up what a restored backup brings.
-        scope.launch { store.data.map { it.reader }.distinctUntilChanged().collect { if (saving?.isActive != true) _now.value = it } }
+        scope.launch { store.data.map(from).distinctUntilChanged().collect { if (saving?.isActive != true) _now.value = it } }
     }
 
-    fun change(block: (ReaderSettings) -> ReaderSettings) {
+    fun change(block: (T) -> T) {
         val next = block(_now.value ?: return)
         _now.value = next
         saving?.cancel()
         saving = scope.launch {
             delay(250)
-            withContext(NonCancellable) { store.updateData { it.copy(reader = next) } }
+            withContext(NonCancellable) { store.updateData { it.into(next) } }
         }
     }
 }

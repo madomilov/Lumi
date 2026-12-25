@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -19,8 +20,14 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryModel(private val parts: AppParts) : ViewModel() {
-    /** Null until the first answer. */
-    val cards: StateFlow<List<SeriesCard>?> = parts.library.library().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private val all = parts.library.library().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** The comics. Null until the first answer. */
+    val cards: StateFlow<List<SeriesCard>?> = all.map { a -> a?.filter { !it.series.novel } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val books: StateFlow<List<SeriesCard>?> = all.map { a -> a?.filter { it.series.novel } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Which side is open. Null until it's known, so that the wrong one never shows up first. */
+    val novels: StateFlow<Boolean?> = parts.settings.data.map { it.novels }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val hero = MutableStateFlow<Long?>(null)
 

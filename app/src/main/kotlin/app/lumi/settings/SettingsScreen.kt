@@ -32,12 +32,13 @@ import app.lumi.backup.BackupInfo
 import app.lumi.backup.Backups
 import app.lumi.backup.SavedBackup
 import app.lumi.data.LumiSettings
-import app.lumi.ui.theme.ThemeChoice
 import app.lumi.data.count
 import app.lumi.data.friendlyMessage
 import app.lumi.library.SheetTitle
 import app.lumi.lumi
+import app.lumi.novels.TextSettingsSheet
 import app.lumi.reader.ReaderSettingsSheet
+import app.lumi.novels.fromFiles
 import app.lumi.ui.LocalShell
 import app.lumi.ui.Shell
 import app.lumi.ui.components.ButtonKind
@@ -54,6 +55,7 @@ import app.lumi.ui.components.SwitchRow
 import app.lumi.ui.components.Txt
 import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
+import app.lumi.ui.theme.ThemeChoice
 import app.lumi.updates.Alerts
 import app.lumi.updates.alertFor
 import kotlinx.coroutines.Dispatchers
@@ -98,10 +100,12 @@ fun SettingsScreen() {
                 try { context.startActivity(Alerts.settings(context)) } catch (e: ActivityNotFoundException) { shell.say("Look for Lumi's notifications in your phone's settings.") }
             }
         }
-        val bells = library.count { it.series.alerts }
+        // Books from files never get new chapters.
+        val followed = library.filter { !it.series.fromFiles }
+        val bells = followed.count { it.series.alerts }
         SwitchRow(
             "Alert me about new chapters",
-            if (!s.alerts) "Off for every series" else if (library.isEmpty()) "For each series you follow" else "On for $bells of ${library.size} series. Change it on each series page",
+            if (!s.alerts) "Off for every series" else if (followed.isEmpty()) "For each series you follow" else "On for $bells of ${followed.size} series. Change it on each series page",
             s.alerts, { on -> change { it.copy(alerts = on) } },
         )
         Row2(
@@ -146,7 +150,8 @@ fun SettingsScreen() {
         SwitchRow("Suggest series when I'm caught up", if (s.suggest) "From AniList, based on what you've read" else "Off", s.suggest, { on -> change { it.copy(suggest = on) } })
 
         SectionTitle("Reading")
-        Row2("Reader settings", "Background, brightness, auto-scroll", onClick = { shell.showSheet { ReaderSettingsSheet() } }) { Icon(Icons.Next) }
+        Row2("Comics", "Background, brightness, auto-scroll", onClick = { shell.showSheet { ReaderSettingsSheet() } }) { Icon(Icons.Next) }
+        Row2("Novels", "Font, text size, background, auto-scroll", onClick = { shell.showSheet { TextSettingsSheet(sample = true) } }) { Icon(Icons.Next) }
 
         SectionTitle("About")
         Row2("Lumi ${BuildConfig.VERSION_NAME}", if (new == null) "Look for a new version" else "Version ${new?.name} is out", onClick = { shell.lookForNewVersion(parts) }) { Icon(Icons.Refresh) }

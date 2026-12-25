@@ -8,7 +8,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -46,7 +45,6 @@ import app.lumi.ui.components.Drawn
 import app.lumi.ui.components.Icons
 import app.lumi.ui.components.LinkButton
 import app.lumi.ui.components.LumiIcon
-import app.lumi.ui.components.PencilSketch
 import app.lumi.ui.components.SlantButton
 import app.lumi.ui.components.Txt
 import app.lumi.ui.theme.Ink
@@ -66,17 +64,18 @@ val ReaderBackground.colours: Pair<Color, Color>
 
 /** What comes after a chapter's pages. Also stands in for the pages while they load, and when they can't. */
 @Composable
-fun EndOfChapter(model: ReaderModel, section: Section, prefs: ReaderSettings) {
+fun <S : OpenChapter> EndOfChapter(model: Reading<S>, section: S, prefs: ReaderSettings, waiting: @Composable () -> Unit) {
     val problem = section.problem
-    val next = model.after(section)
+    val next = model.after(section.chapter)
     when {
         problem != null -> Blocked(problem, section, model, prefs)
-        section.pages == null -> PencilSketch(PageFrame, Modifier.fillMaxWidth().aspectRatio(412f / 560f))
+        !section.ready -> waiting()
         next != null -> Page(prefs) { front, button ->
             Title("End of ${section.chapter.short}", front)
             val done = when {
                 !section.read || model.series?.inLibrary != true -> ""
-                section.pages?.onPhone != true -> "Marked as read. "
+                !section.onPhone -> "Marked as read. "
+                model.series?.novel == true -> "Read. It stays on this phone. "
                 model.series?.pinned == true -> "Kept on this phone, because it's pinned. "
                 else -> "Read and deleted from this phone. "
             }
@@ -90,7 +89,7 @@ fun EndOfChapter(model: ReaderModel, section: Section, prefs: ReaderSettings) {
 
 /** After the newest chapter: the cover turns from colour to ink, like its panel in the library. */
 @Composable
-private fun Newest(model: ReaderModel, section: Section, prefs: ReaderSettings) {
+private fun Newest(model: Reading<*>, section: OpenChapter, prefs: ReaderSettings) {
     val shell = LocalShell.current
     val parts = LocalContext.current.lumi
     val series = model.series ?: return
@@ -132,7 +131,7 @@ private fun Newest(model: ReaderModel, section: Section, prefs: ReaderSettings) 
 }
 
 @Composable
-private fun Blocked(problem: Throwable, section: Section, model: ReaderModel, prefs: ReaderSettings) {
+private fun <S : OpenChapter> Blocked(problem: Throwable, section: S, model: Reading<S>, prefs: ReaderSettings) {
     val shell = LocalShell.current
     val parts = LocalContext.current.lumi
     val scope = rememberCoroutineScope()

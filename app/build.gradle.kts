@@ -82,7 +82,11 @@ val copyTestSources = tasks.register<CopyTestSources>("copyTestSources") {
 }
 
 androidComponents {
-    onVariants { it.androidTest?.sources?.assets?.addGeneratedSourceDirectory(copyTestSources, CopyTestSources::out) }
+    onVariants {
+        it.androidTest?.sources?.assets?.addGeneratedSourceDirectory(copyTestSources, CopyTestSources::out)
+        // What the database looked like in every version, for the test of upgrades.
+        it.androidTest?.sources?.assets?.addStaticSourceDirectory("schemas")
+    }
 }
 
 kotlin {
@@ -104,6 +108,7 @@ dependencies {
     implementation(libs.androidx.work)
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.documentfile)
+    implementation(libs.androidx.javascriptengine)
     implementation(libs.coroutines.android)
 
     implementation(platform(libs.compose.bom))
@@ -126,6 +131,7 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
 
+    androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.uiautomator)

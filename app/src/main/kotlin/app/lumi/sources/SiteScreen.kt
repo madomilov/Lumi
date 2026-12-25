@@ -31,6 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.lumi.engine.SourceListReader
 import app.lumi.lumi
+import kotlinx.serialization.json.Json
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import eu.kanade.tachiyomi.source.Source
+import app.lumi.novels.NovelSource
 import app.lumi.ui.LocalShell
 import app.lumi.ui.components.IconButton
 import app.lumi.ui.components.Icons
@@ -40,6 +46,14 @@ import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
 import eu.kanade.tachiyomi.source.online.HttpSource
+
+/** The address of its website, or null for one that isn't a website. */
+val Source.siteAddress: String?
+    get() = when (this) {
+        is HttpSource -> baseUrl
+        is NovelSource -> site
+        else -> null
+    }
 
 /**
  * The website of a source, for sites that want to see a person before they let an app in. Cookies are
@@ -51,12 +65,24 @@ fun SiteScreen(sourceId: Long) {
     val c = Lumi.colors
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
-    val source by produceState<HttpSource?>(null) { value = parts.sources.get(sourceId) as? HttpSource }
+    val source by produceState<Source?>(null) { value = parts.sources.get(sourceId) }
     var web by remember { mutableStateOf<WebView?>(null) }
-    fun leave() {
+    fun done() {
         CookieManager.getInstance().flush()
         shell.back()
         parts.visited.tryEmit(sourceId)
+    }
+    fun leave() {
+        val novels = (source as? NovelSource)?.takeIf { it.about.webStorage }
+        val page = web
+        // Some sites remember who's signed in here instead of in cookies. Only what the source's own site saved is for the source.
+        if (novels == null || page == null || page.url?.let(SourceListReader::hostOf) != SourceListReader.hostOf(novels.site)) return done()
+        page.evaluateJavascript("JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } })") { answer ->
+            parts.scope.launch {
+                runCatching { parts.novels.visited(novels, Json.decodeFromString<String>(answer)) }
+                withContext(Dispatchers.Main) { done() }
+            }
+        }
     }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else leave() }
 
@@ -68,7 +94,7 @@ fun SiteScreen(sourceId: Long) {
         ) {
             IconButton(Icons.Back, "Back", ::leave)
             Column(Modifier.weight(1f)) {
-                Txt(source?.let { SourceListReader.hostOf(it.baseUrl) } ?: "", style = LumiType.row, maxLines = 1)
+                Txt(source?.let { SourceListReader.hostOf(it.siteAddress.orEmpty()) } ?: "", style = LumiType.row, maxLines = 1)
                 Txt("Tap Done when you're through", style = LumiType.small, color = c.ink2)
             }
             SlantButton("Done", ::leave, compact = true)
@@ -81,13 +107,13 @@ fun SiteScreen(sourceId: Long) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     // A passed check only counts for the browser name it was passed with, and some sources use their own.
-                    settings.userAgentString = runCatching { s.headers["User-Agent"] }.getOrNull() ?: parts.network.defaultUserAgentProvider()
+                    settings.userAgentString = runCatching { (s as? HttpSource)?.headers?.get("User-Agent") }.getOrNull() ?: parts.network.defaultUserAgentProvider()
                     webViewClient = object : WebViewClient() {
                         // Sites can't open other apps from here.
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.scheme !in setOf("https", "http")
                     }
                     web = this
-                    loadUrl(s.baseUrl)
+                    loadUrl(s.siteAddress ?: return@apply)
                 }
             },
             Modifier.fillMaxSize(),

@@ -109,3 +109,36 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **Android asks before it installs.** The first time, you also have to allow Lumi to install apps. Your library, progress and downloads stay.
 - **A file that isn't a newer Lumi is thrown away,** and Android refuses one that isn't signed with Lumi's key.
 - **The first public version is 0.2.1.** `tools/release.sh` builds the file for a release and signs it with Lumi's own key, which is kept outside the repo.
+
+## Novels
+
+**Where chapters come from**
+- **Novels that get new chapters every day come from sources**, like comics do. You paste the link to a list or to one source on the same page. Lumi reads the format of LNReader, the best-known app for novels, so sources that were made for it work here too.
+- **EPUB files are for books you already own.** They suit finished books, so they came second.
+- **Lumi still comes without any source**, and a book that's locked to another app stays locked.
+- **A novel source runs in a sealed box**: Android's own JavaScript sandbox. It can't see your library, your files or other sources. Lumi loads the pages for it.
+- **A novel with thousands of chapters** is only asked for what's new. For most sites that's two or three pages per check, not thirty.
+
+**The library**
+- **Comics and Novels** are two sides of the Library and of Downloads. Lumi remembers which one was open. Search looks through both, and says "Novel on" where it is one, because many comics share their name with the novel they were made from. Those never count as the same.
+- **What you're reading stands in front** on the shelf, then novels with new chapters, then the rest. Ones you're caught up with stand at the end, in ink.
+- **A spine** is as thick as the novel is long, and takes its colour from the cover.
+- **While you swipe**, books move in a straight line. In the clickable version a closing book drifted away and came back.
+
+**A novel's page**
+- **Chapters start at your place**, because nobody wants to scroll past 1,600 of them. "Go to chapter" takes a number, also in the reader.
+- **There's no Pin.** Chapters you've read stay anyway, because text is small. "Download every chapter" in the menu keeps all of it on the phone, and new ones join.
+
+**The reader**
+- **Lumi draws the text itself.** Every chapter is laid out before it shows, so your place is exact to the line, and it stays when you change the size or the font.
+- **What a site adds around the text** is left out: scripts, ads, buttons and odd fonts. Headings, italics, quotes, pauses and pictures stay.
+- **Three fonts:** Literata for books, Lumi's own, and Atkinson Hyperlegible Next, which was made to be easy to read. The last one has no Cyrillic, so such text falls back to Android's font.
+
+**Downloads**
+- **The next 50 chapters**, one after the other with a short pause. Fifty at once would look like an attack to a site.
+
+**Files**
+- **Lumi keeps its own copy**, and deletes it when you remove the novel. Your file is never touched.
+- **Files that belong together** become one novel, in the right order. Lumi tells by the series named inside, or by the same title and writer with different numbers. You can change it before you add them.
+- **Copies aren't in backups**, because a backup should stay small. After a restore on another phone, the novel's page asks for the file, and your place is still there. Lumi refuses if the files have fewer chapters than before, because you'd lose what you read.
+- **Suggestions and wide pictures** from AniList are only for comics. No novel's title is sent there.

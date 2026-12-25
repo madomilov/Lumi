@@ -1,12 +1,12 @@
 # Novels: research and questions
 
-This is what I found on 25 December 2026, how novels would fit Lumi, and what you decided the same day. No app code yet.
+This is what I found on 25 December 2026, how novels would fit Lumi, and what you decided the same day. They were built after that: [DECISIONS.md](DECISIONS.md) says how.
 
 ## What you decided
 
 | Question | Answer |
 |---|---|
-| Q24 Where chapters come from | EPUB files first, then LNReader plugins |
+| Q24 Where chapters come from | LNReader plugins first, because the novels you follow get new chapters every day. EPUB files second, for finished books |
 | Q25 Bookshelf | Yes, in Lumi's style, with a Comics / Novels switch. A clickable version comes before any app code |
 | Q26 Scroll or pages | Scroll, flowing into the next chapter |
 | Q27 Text settings | Text size, line spacing, margins, three fonts |

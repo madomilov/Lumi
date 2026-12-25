@@ -9,6 +9,7 @@ import app.lumi.data.Series
 import app.lumi.data.count
 import app.lumi.data.short
 import app.lumi.engine.SourceManager
+import app.lumi.novels.TextSource
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -52,7 +53,7 @@ class UpdateChecker(
     }
 
     private suspend fun ask(sourceId: Long, series: List<Series>): Result {
-        val source = sources.get(sourceId) ?: return Result(emptyList(), emptySet(), 0)
+        val source = sources.get(sourceId)?.takeIf { (it as? TextSource)?.onPhone != true } ?: return Result(emptyList(), emptySet(), 0)
         val found = mutableListOf<Found>()
         var failures = 0
         for (s in series) {

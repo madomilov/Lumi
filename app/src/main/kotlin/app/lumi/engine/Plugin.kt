@@ -8,11 +8,15 @@ data class PluginInfo(
     val name: String,
     val versionName: String,
     val versionCode: Long,
-    /** The version of the plugin format it was built for, such as 1.4. */
-    val libVersion: Double,
+    /** The version of the plugin format it was built for, such as 1.4. Null for novels. */
+    val libVersion: Double?,
     /** SHA-256 of the keys it's signed with. */
     val signers: List<String>,
     val adult: Boolean,
+    /** It's a script that brings novels, see [app.lumi.novels.NovelSource]. */
+    val novels: Boolean = false,
+    /** The list a script came from. Scripts have no signature, so only that list can bring a newer version. */
+    val from: String? = null,
 )
 
 /** A plugin that the user added. One plugin can bring several sources, for example one per language. */
@@ -23,6 +27,7 @@ sealed interface Plugin {
     data class Ready(val info: PluginInfo, val sources: List<Source>) : Plugin {
         override val packageName get() = info.packageName
         override val name get() = info.name
+        val novels get() = info.novels
     }
 
     /** It's on the phone but doesn't work, for example after an update to Lumi. */

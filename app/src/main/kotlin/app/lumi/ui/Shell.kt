@@ -134,8 +134,8 @@ class Shell(private val nav: NavHostController?) {
     internal var sheet by mutableStateOf<Sheet?>(null)
     internal var toast by mutableStateOf<Toast?>(null)
 
-    /** [clear] keeps what's behind it visible. A sheet that isn't [scrolling] by itself brings its own list. */
-    internal class Sheet(val clear: Boolean, val scrolling: Boolean, val content: @Composable ColumnScope.() -> Unit)
+    /** [clear] keeps what's behind it visible, and [low] leaves more of it. A sheet that isn't [scrolling] by itself brings its own list. */
+    internal class Sheet(val clear: Boolean, val low: Boolean, val scrolling: Boolean, val content: @Composable ColumnScope.() -> Unit)
 
     internal class Toast(val text: String, val action: String?, val onAction: () -> Unit)
 
@@ -183,9 +183,11 @@ class Shell(private val nav: NavHostController?) {
     }
 
     /** Slides up a sheet. Content scrolls by itself and brings its own side padding of 18. */
-    fun showSheet(clear: Boolean = false, scrolling: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-        sheet = Sheet(clear, scrolling, content)
+    fun showSheet(clear: Boolean = false, low: Boolean = false, scrolling: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+        sheet = Sheet(clear, low, scrolling, content)
     }
+
+    val sheetOpen: Boolean get() = sheet != null
 
     fun hideSheet() {
         sheet = null
@@ -394,7 +396,7 @@ private fun SheetHost(shell: Shell) {
         ) {
             Box(Modifier.imePadding()) {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .86f)
+                    Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * (if (shown?.low == true) .58f else .86f))
                         .clip(SlantTop).background(c.sheet).tap(role = null) {}.semantics { paneTitle = "Options" }
                         .then(if (shown?.scrolling != false) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                         .padding(top = 40.dp, bottom = 18.dp).navigationBarsPadding(),

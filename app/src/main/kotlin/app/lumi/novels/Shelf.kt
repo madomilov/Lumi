@@ -1,0 +1,251 @@
+package app.lumi.novels
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import app.lumi.data.SeriesCard
+import app.lumi.data.count
+import app.lumi.ui.components.Drawn
+import app.lumi.ui.components.Icon
+import app.lumi.ui.components.Icons
+import app.lumi.ui.components.Pencil
+import app.lumi.ui.components.PencilSketch
+import app.lumi.ui.components.SpeechBubble
+import app.lumi.ui.components.Txt
+import app.lumi.ui.components.tap
+import app.lumi.ui.sharedCover
+import app.lumi.ui.theme.Ink
+import app.lumi.ui.theme.Lumi
+import app.lumi.ui.theme.LumiShape
+import app.lumi.ui.theme.anek
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/** The space between two books, in dp. */
+private const val GAP = 4f
+private const val SIDE = 18f
+private const val SLOT = 44f
+/** Bubbles stick out above the books by this much. */
+internal const val BUBBLE_ROOM = 40f
+/** How far a finger moves for one book. */
+private const val STEP = 104f
+/** Books further away than this are off every screen, so they aren't drawn. */
+private const val NEAR = 14
+
+/** Something to read comes first: what the user is in the middle of, then new chapters, then the rest. Finished ones stand at the end. */
+fun List<SeriesCard>.onShelf(): List<SeriesCard> {
+    val recent = sortedByDescending { it.series.lastReadAt }
+    val open = recent.filter { !it.caughtUp }
+    val front = open.firstOrNull { it.begun } ?: open.firstOrNull()
+    val rest = (open - setOfNotNull(front)).sortedByDescending { it.fresh > 0 }
+    return listOfNotNull(front) + rest + recent.filter { it.caughtUp }
+}
+
+/** Sizes in dp. A spine is as thick as its novel is long. */
+internal class BookSize(card: SeriesCard, shelf: Float) {
+    val spine = (38 + 22 * minOf(1f, card.total / 2200f)).roundToInt().toFloat()
+    // Real books aren't all the same height. It has to be the same every time, though.
+    val height = (shelf * (.93f + .07f * Math.floorMod(card.series.title.hashCode(), 5) / 4f)).roundToInt().toFloat()
+    val cover = (height * 2 / 3).roundToInt().toFloat()
+}
+
+/** Where every book stands when [at] is in front, halfway places included. */
+internal class ShelfPlaces(sizes: List<BookSize>, at: Float, room: Float) {
+    /** How far each book is opened, from 0 to 1. */
+    val open = sizes.indices.map { (1 - abs(it - at)).coerceIn(0f, 1f) }
+    val widths = sizes.mapIndexed { i, s -> s.spine + (s.cover - s.spine) * open[i] }
+    val lefts: List<Float>
+    val slot: Float
+
+    init {
+        // Straight from one resting place to the next, so nothing drifts away and comes back.
+        val first = floor(at).toInt().coerceIn(0, sizes.lastIndex)
+        val from = resting(sizes, first, room)
+        val to = resting(sizes, minOf(sizes.lastIndex, first + 1), room)
+        val all = from.zip(to) { a, b -> a + (b - a) * (at - first) }
+        lefts = all.dropLast(1)
+        slot = all.last()
+    }
+
+    /** The left edges with one book open: every book's, and the empty place's at the end. */
+    private fun resting(sizes: List<BookSize>, front: Int, room: Float): List<Float> {
+        val before = sizes.take(front).fold(0f) { sum, s -> sum + s.spine + GAP }
+        val after = sizes.drop(front + 1).fold(SLOT + GAP) { sum, s -> sum + s.spine + GAP }
+        val cover = sizes[front].cover
+        // The open book keeps some spines to its left, unless what's to its right would leave a gap.
+        val x = maxOf(SIDE + minOf(before, 74f), minOf(room - SIDE - cover - after, SIDE + before)).coerceAtMost(maxOf(SIDE, room - SIDE - cover))
+        var left = x - before
+        return List(sizes.size + 1) { i -> left.also { if (i < sizes.size) left += (if (i == front) cover else sizes[i].spine) + GAP } }
+    }
+}
+
+/** The novels as books on a shelf. The one in front shows its cover, and the others their spines. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Shelf(
+    cards: List<SeriesCard>, height: Float, width: Float, at: Animatable<Float, *>,
+    onOpen: (SeriesCard) -> Unit, onHold: (SeriesCard) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    val calm = Lumi.calm
+    val sizes = remember(cards, height) { cards.map { BookSize(it, height) } }
+    val front by remember(at, sizes) { derivedStateOf { at.value.roundToInt().coerceIn(0, sizes.lastIndex) } }
+    val last = cards.lastIndex.toFloat()
+
+    fun goTo(i: Float) = scope.launch {
+        val to = i.roundToInt().toFloat().coerceIn(0f, last)
+        if (calm) at.snapTo(to) else at.animateTo(to, spring(dampingRatio = .93f, stiffness = 210f))
+    }
+    val drag = rememberDraggableState { by -> scope.launch { at.snapTo((at.value - by / density / STEP).coerceIn(0f, last)) } }
+
+    Layout(
+        contents = listOf(
+            {
+                cards.forEachIndexed { i, card ->
+                    key(card.series.id) {
+                        val near = abs(i - front) <= NEAR
+                        val say = if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read"
+                        Box(
+                            Modifier.semantics { contentDescription = "${card.series.title}. $say"; selected = i == front }
+                                .combinedClickable(
+                                    interactionSource = null, indication = null, role = Role.Button,
+                                    onClickLabel = if (i == front) "Open" else "Take it off the shelf",
+                                    onLongClickLabel = "Options", onLongClick = { onHold(card) },
+                                ) { if (i == front) onOpen(card) else goTo(i.toFloat()) },
+                        ) { if (near) Book(card, sizes[i], i == front) { (1 - abs(i - at.value)).coerceIn(0f, 1f) } }
+                    }
+                }
+            },
+            { Slot(onAdd) },
+            {
+                cards.forEachIndexed { i, card ->
+                    if (card.fresh > 0) key(card.series.id) {
+                        SpeechBubble(if (i == front) "${card.fresh} new" else "${card.fresh}", Modifier.clearAndSetSemantics {}.widthIn(min = if (i == front) 74.dp else 40.dp))
+                    }
+                }
+            },
+        ),
+        modifier = modifier.fillMaxWidth().height((height + BUBBLE_ROOM).dp).clipToBounds()
+            .draggable(drag, Orientation.Horizontal, onDragStopped = { speed -> goTo(at.value - speed / density / 1000f * 1.4f) }),
+    ) { (books, slot, bubbles), limits ->
+        val places = ShelfPlaces(sizes, at.value.coerceIn(0f, last), width)
+        val tall = limits.maxHeight
+        val drawn = books.mapIndexed { i, b -> b.measure(Constraints.fixed(places.widths[i].dp.roundToPx(), sizes[i].height.dp.roundToPx())) }
+        val add = slot.first().measure(Constraints.fixed(SLOT.dp.roundToPx(), (height * .8f).dp.roundToPx()))
+        val said = bubbles.map { it.measure(Constraints()) }
+        layout(limits.maxWidth, tall) {
+            drawn.forEachIndexed { i, b -> b.place(places.lefts[i].dp.roundToPx(), tall - b.height) }
+            add.place(places.slot.dp.roundToPx(), tall - add.height)
+            cards.indices.filter { cards[it].fresh > 0 }.forEachIndexed { k, i ->
+                val open = places.open[i]
+                val w = places.widths[i]
+                val x = places.lefts[i] + w / 2 + open * (w / 2 - 54)
+                val y = BUBBLE_ROOM + height - sizes[i].height - 39 + open * 24
+                said[k].place(x.dp.roundToPx() - said[k].width / 2, y.dp.roundToPx())
+            }
+        }
+    }
+}
+
+@Composable
+private fun Book(card: SeriesCard, size: BookSize, front: Boolean, open: () -> Float) {
+    val s = card.series
+    val line = Lumi.colors.line
+    val ink = card.caughtUp
+    val cloth = if (ink) if (Lumi.colors.night) Color(0xFFD5DEE5) else Color.White else s.cloth
+    val words = cloth.words
+    Box(
+        Modifier.fillMaxSize().then(if (front) Modifier.sharedCover(s.id) else Modifier).drawWithContent {
+            drawContent()
+            // It stands on the shelf, so there's no line below it.
+            val w = LumiShape.artLine.toPx()
+            drawRect(line, Offset.Zero, Size(w, this.size.height))
+            drawRect(line, Offset(this.size.width - w, 0f), Size(w, this.size.height))
+            drawRect(line, Offset.Zero, Size(this.size.width, w))
+        }.clipToBounds().background(cloth),
+        contentAlignment = Alignment.Center,
+    ) {
+        BookArt(s, Modifier.requiredSize(size.cover.dp, size.height.dp), if (ink) Drawn.Ink else Drawn.Colour)
+        Column(
+            Modifier.fillMaxSize().graphicsLayer { alpha = (1 - open() * 1.8f).coerceIn(0f, 1f) }.background(cloth),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.fillMaxWidth().height(86.dp).clipToBounds().drawWithContent {
+                drawContent()
+                drawRect(line, Offset(0f, this.size.height - LumiShape.artLine.toPx()), Size(this.size.width, LumiShape.artLine.toPx()))
+            }, contentAlignment = Alignment.Center) { BookArt(s, Modifier.requiredSize(64.dp, 96.dp), if (ink) Drawn.Ink else Drawn.Colour) }
+            Txt(s.title, Modifier.padding(top = 13.dp, bottom = 10.dp).sideways(), anek(18f, 800, 92f, 1f, -.005f), words, maxLines = 1)
+        }
+    }
+}
+
+/** Text from top to bottom, the way it's printed on a spine. */
+private fun Modifier.sideways() = layout { content, limits ->
+    val text = content.measure(Constraints(maxWidth = limits.maxHeight))
+    layout(text.height, text.width) {
+        text.placeWithLayer((text.height - text.width) / 2, (text.width - text.height) / 2) { rotationZ = 90f }
+    }
+}
+
+private val empty = Pencil(44f, 100f, bold = listOf("M2 100L3 2L42 1L42 100"))
+
+/** The place for one more book. */
+@Composable
+private fun Slot(onAdd: () -> Unit) = Box(Modifier.tap(onClick = onAdd).semantics { contentDescription = "Add a book" }, contentAlignment = Alignment.Center) {
+    PencilSketch(empty, Modifier.fillMaxSize(), stretch = true)
+    Icon(Icons.Plus, color = Lumi.colors.pencil)
+}
+
+/** What the books stand on. */
+@Composable
+internal fun Plank() {
+    val ink = Lumi.colors.ink
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+        drawPath(
+            androidx.compose.ui.graphics.Path().apply {
+                lineTo(size.width, 0f); lineTo(size.width, 5.dp.toPx()); lineTo(0f, size.height); close()
+            },
+            ink,
+        )
+    }
+}

@@ -151,8 +151,8 @@ fun PickScreen(link: String) {
             Hairline()
             PluginRow(p, versions[p.packageName]) {
                 val from = list ?: return@PluginRow
-                val about = "Version ${p.versionName}, from ${from.name}" + if (p.adult) ". It has adult content" else ""
-                shell.confirmSource(parts, p.name, about) { parts.lists.add(p, from) }
+                val about = (if (p.novels) "Novels, version " else "Version ") + "${p.versionName}, from ${from.name}" + if (p.adult) ". It has adult content" else ""
+                shell.confirmSource(parts, p.name, about, p.novels) { parts.lists.add(p, from) }
             }
         }
     }

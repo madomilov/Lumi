@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import app.lumi.engine.Turns
+import app.lumi.novels.isNovels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -83,7 +84,8 @@ class LibraryRepository(
     private fun startLoading(seriesId: Long): Deferred<List<Chapter>> {
         val job = scope.async(start = CoroutineStart.LAZY) {
             try {
-                withTimeout(60_000) { load(seriesId) }
+                // The chapters of a long novel are on many pages, and a site only answers a few requests a second.
+                withTimeout(if (seriesDao.get(seriesId)?.novel == true) 15 * 60_000L else 60_000L) { load(seriesId) }
             } catch (e: TimeoutCancellationException) {
                 throw SocketTimeoutException()
             }
@@ -160,7 +162,7 @@ class LibraryRepository(
         }
         val (known, new) = latest.partition { it.id != 0L }
         val moved = new.map { c -> goneByNumber[c.number]?.let { c.takeOver(it) } ?: c }
-        chapterDao.update(known)
+        chapterDao.update(known.filter { it != byUrl[it.url] })
         val kept = orphans.mapTo(HashSet()) { it.id }
         chapterDao.delete(gone.filter { it.id !in kept }.map { it.id })
         val ids = chapterDao.insert(moved)
@@ -332,7 +334,7 @@ private fun SManga.saysMoreThan(known: Series) =
 
 /** Sources often leave fields out, and even crash on reading a title that was never set. Keep what we had. */
 /** What a search found, as a series that isn't saved yet. */
-fun Source.toSeries(found: SManga) = Series(sourceId = id, url = found.url, title = "").withDetails(found, first = true)
+fun Source.toSeries(found: SManga) = Series(sourceId = id, url = found.url, title = "", novel = isNovels).withDetails(found, first = true)
 
 private fun Series.withDetails(m: SManga, first: Boolean): Series {
     val name = runCatching { m.title }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }

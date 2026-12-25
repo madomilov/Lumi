@@ -1,21 +1,19 @@
 package app.lumi.search
 
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.StateFlow
-import app.lumi.data.wantsPerson
-import app.lumi.data.SeriesCard
-import app.lumi.data.Banners
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lumi.AppParts
+import app.lumi.data.Banners
 import app.lumi.data.PastSearch
+import app.lumi.data.SeriesCard
 import app.lumi.data.friendlyMessage
+import app.lumi.data.wantsPerson
 import app.lumi.engine.SourceEntry
+import app.lumi.novels.isNovels
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
@@ -23,6 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,8 +49,8 @@ class Match(val copies: List<Found>) {
     val first get() = copies.first()
 }
 
-/** Puts copies of one series from different sources together. They count as the same when their titles do. */
-fun List<Found>.together(): List<Match> = groupBy { f -> Banners.plain(f.title).ifEmpty { f.key } }.values
+/** Puts copies of one series from different sources together. They count as the same when their titles do, but a novel is never the comic that was made from it. */
+fun List<Found>.together(): List<Match> = groupBy { f -> f.source.isNovels to Banners.plain(f.title).ifEmpty { f.key } }.values
     // One source can have two different works with the same title.
     .flatMap { same -> if (same.distinctBy { it.source.id }.size == same.size) listOf(Match(same)) else same.map { Match(listOf(it)) } }
 

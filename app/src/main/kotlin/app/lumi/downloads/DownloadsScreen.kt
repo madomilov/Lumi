@@ -51,7 +51,11 @@ import app.lumi.data.megabytes
 import app.lumi.data.numberText
 import app.lumi.data.short
 import app.lumi.library.SeriesActions
+import app.lumi.library.Sides
 import app.lumi.lumi
+import app.lumi.novels.Leaves
+import app.lumi.novels.emptyLeaves
+import app.lumi.novels.fromFiles
 import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
 import app.lumi.ui.components.ButtonKind
@@ -91,10 +95,14 @@ fun DownloadsScreen() {
     val model = viewModel { DownloadsModel(parts) }
     val state by model.state.collectAsStateWithLifecycle()
     val s = state ?: return
+    val novels = s.novels
     if (s.series.isEmpty()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             PageTop("Downloads")
-            EmptyPage(emptyCells, "Nothing to keep ready", "Once you follow a series, Lumi downloads its next 5 chapters over Wi-Fi and deletes each one after you read it.") {
+            Sides(novels, Modifier.padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 14.dp).fillMaxWidth())
+            if (novels) EmptyPage(emptyLeaves, "Nothing to keep ready", "Once you follow a novel, Lumi downloads its next ${s.ahead} chapters over Wi-Fi. A novel is small, so chapters you've read stay too.") {
+                SlantButton(if (s.hasSources) "Find a novel" else "Go to Sources", { shell.openTab(if (s.hasSources) Screen.Search else Screen.Sources) }, kind = ButtonKind.Soft)
+            } else EmptyPage(emptyCells, "Nothing to keep ready", "Once you follow a series, Lumi downloads its next 5 chapters over Wi-Fi and deletes each one after you read it.") {
                 SlantButton(if (s.hasSources) "Find a series" else "Go to Sources", { shell.openTab(if (s.hasSources) Screen.Search else Screen.Sources) }, kind = ButtonKind.Soft)
             }
         }
@@ -111,10 +119,11 @@ fun DownloadsScreen() {
                 )
             }
         }
+        item { Sides(novels, Modifier.padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 14.dp).fillMaxWidth()) }
         item {
             androidx.compose.foundation.text.BasicText(
                 buildAnnotatedString {
-                    append("The next 5 chapters of each series, ready offline. Each one is deleted after you read it. ")
+                    append(if (novels) "The next ${s.ahead} chapters of each novel, ready offline. Read ones stay. " else "The next 5 chapters of each series, ready offline. Each one is deleted after you read it. ")
                     withStyle(SpanStyle(Lumi.colors.ink, fontWeight = FontWeight(650))) { append(megabytes(s.bytes)) }
                     append(" on this phone.")
                 },
@@ -126,7 +135,7 @@ fun DownloadsScreen() {
         item {
             SwitchRow("Only over Wi-Fi", if (s.wifiOnly) "Waits when you leave Wi-Fi" else "Also uses mobile data", s.wifiOnly, { on -> model.change { it.copy(wifiOnly = on) } }, Modifier.padding(top = 8.dp))
         }
-        items(s.series.filter { it.next.isNotEmpty() }, key = { it.series.id }) { row ->
+        items(s.series.filter { it.next.isNotEmpty() && !it.series.fromFiles }, key = { it.series.id }) { row ->
             Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).heightIn(min = 44.dp).tap { shell.open(Screen.Series(row.series.id)) }, verticalArrangement = Arrangement.Center) {
@@ -135,8 +144,16 @@ fun DownloadsScreen() {
                     }
                     IconButton(Icons.More, "Options for ${row.series.title}", { act.downloadsMenu(row.series) }, color = Lumi.colors.ink2)
                 }
-                Cells(row.series, row.next, progress) { shell.open(Screen.Reader(it.id)) }
+                if (novels) Leaves(row.series, row.next, s.ahead) else Cells(row.series, row.next, progress) { shell.open(Screen.Reader(it.id)) }
             }
+        }
+        if (novels) {
+            val files = s.series.filter { it.series.fromFiles }
+            if (files.isNotEmpty()) item { SectionTitle("Your files") }
+            items(files, key = { "file ${it.series.id}" }) { row ->
+                Row2(row.series.title, "Always on this phone", onClick = { shell.open(Screen.Series(row.series.id)) })
+            }
+            return@LazyColumn
         }
         item { SectionTitle("Pinned") }
         val pinned = s.series.filter { it.series.pinned }

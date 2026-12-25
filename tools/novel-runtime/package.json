@@ -1,0 +1,22 @@
+{
+  "name": "lumi-novel-runtime",
+  "private": true,
+  "type": "module",
+  "description": "What novel sources expect to find around them, packed into app/src/main/assets/novels",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@noble/ciphers": "2.5.0",
+    "buffer": "6.0.3",
+    "cheerio": "1.0.0-rc.12",
+    "dayjs": "1.11.23",
+    "esbuild": "0.28.2",
+    "htmlparser2": "12.0.0",
+    "protobufjs": "8.8.1",
+    "string_decoder": "1.3.0",
+    "urlencode": "2.0.0",
+    "whatwg-url-without-unicode": "8.0.0-3"
+  }
+}

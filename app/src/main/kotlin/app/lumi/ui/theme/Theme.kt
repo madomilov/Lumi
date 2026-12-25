@@ -17,6 +17,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,25 @@ private fun variable(font: Int, weight: Int, width: Float?): FontFamily =
         val axes = listOfNotNull(FontVariation.weight(weight), width?.let { FontVariation.width(it) })
         FontFamily(Font(font, FontWeight(weight), variationSettings = FontVariation.Settings(*axes.toTypedArray())))
     }
+
+/** For novels: a font made for books. */
+val BookFont = FontFamily(
+    Font(R.font.literata_regular), Font(R.font.literata_italic, style = FontStyle.Italic),
+    Font(R.font.literata_bold, FontWeight.Bold), Font(R.font.literata_bold_italic, FontWeight.Bold, FontStyle.Italic),
+)
+
+/** For novels: a font made so that no two letters look alike. */
+val ClearFont = FontFamily(
+    Font(R.font.atkinson_regular), Font(R.font.atkinson_italic, style = FontStyle.Italic),
+    Font(R.font.atkinson_bold, FontWeight.Bold), Font(R.font.atkinson_bold_italic, FontWeight.Bold, FontStyle.Italic),
+)
+
+/** For novels: Lumi's own font, at a weight that's good for long text. */
+@OptIn(ExperimentalTextApi::class)
+val PlainFont = FontFamily(
+    Font(R.font.anek_latin, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(430))),
+    Font(R.font.anek_latin, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(720))),
+)
 
 /** Anek Latin at any weight (100 to 800) and width (75 to 125). [lineHeight] is a multiple of [size]. */
 fun anek(size: Float, weight: Int, width: Float = 100f, lineHeight: Float = 1.3f, spacing: Float = 0f) = TextStyle(

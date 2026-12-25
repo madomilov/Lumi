@@ -11,3 +11,10 @@ class OpenFileIn(private val folder: String) : ActivityResultContracts.OpenDocum
         DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$folder"),
     )
 }
+
+/** The same for several files at once. */
+class OpenFilesIn(private val folder: String) : ActivityResultContracts.OpenMultipleDocuments() {
+    override fun createIntent(context: Context, input: Array<String>): Intent = super.createIntent(context, input).putExtra(
+        DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$folder"),
+    )
+}
