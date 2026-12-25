@@ -73,7 +73,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - Lumi stays upright when you turn the phone. The design is for a phone held upright.
 - Turning alerts on for one series also turns on the main switch in Settings. If Android blocks Lumi's alerts, Lumi says so instead of promising one.
 - When you add a source from a file, the file picker opens in Downloads.
-- For now the app is signed with the key of the PC it was built on. Before friends get it, it needs a key of its own. Changing the key means installing Lumi again and restoring a backup.
+- For now the app is signed with the key of the PC it was built on. Before friends get it, it needs a key of its own. Changing the key doesn't need a new install: Android takes it as a normal update if the old key signs for the new one. Tested on a virtual phone, with the library intact.
 
 ## After your first day with it
 
