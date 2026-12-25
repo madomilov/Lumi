@@ -47,7 +47,10 @@ import app.lumi.ui.Screen
 import app.lumi.ui.StatusStrip
 import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.EmptyPage
+import app.lumi.settings.rememberRestore
+import app.lumi.ui.components.BoxButton
 import app.lumi.ui.components.Icons
+import app.lumi.ui.components.LinkButton
 import app.lumi.ui.components.Pencil
 import app.lumi.ui.components.SlantButton
 import app.lumi.ui.components.Txt
@@ -139,12 +142,16 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>) {
 
 private fun androidx.compose.foundation.lazy.LazyListState.density() = layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.size / 460f } ?: 3f
 
-/** Lumi's name. The settings button joins it in step 6. */
+/** Lumi's name and the settings button. */
 @Composable
 private fun Header(modifier: Modifier = Modifier) = Row(
     modifier.fillMaxWidth().statusBarsPadding().padding(14.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
-) { NameMark() }
+) {
+    val shell = LocalShell.current
+    NameMark()
+    BoxButton(Icons.Settings, "Settings", { shell.open(Screen.Settings) })
+}
 
 @Composable
 private fun CaughtUpHead(some: Boolean, overhang: Float) {
@@ -182,16 +189,19 @@ private fun Blank() {
     val shell = LocalShell.current
     val sources by LocalContext.current.lumi.sources.entries.collectAsStateWithLifecycle()
     val addSource = rememberAddSource()
+    val restore = rememberRestore()
     val count = sources?.count { it.on } ?: return
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header()
         if (count > 0) {
             EmptyPage(blankPage, "Nothing on the page yet", "${if (count == 1) "1 source" else "$count sources"} ready. Search ${if (count == 1) "it" else "them"} and the series you add will fill these panels.") {
                 SlantButton("Find a series", { shell.openTab(Screen.Search) }, icon = Icons.Search)
+                LinkButton("Restore from a backup", restore, Modifier.padding(top = 8.dp))
             }
         } else {
             EmptyPage(blankPage, "Your library starts blank", "Lumi comes without any sources. Add one, and Lumi can search it and load chapters from it.") {
                 SlantButton("Add a source", addSource, icon = Icons.Plus)
+                LinkButton("Restore from a backup", restore, Modifier.padding(top = 8.dp))
             }
         }
     }

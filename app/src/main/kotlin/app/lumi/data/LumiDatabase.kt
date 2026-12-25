@@ -51,8 +51,19 @@ interface SeriesDao {
     @Query("SELECT sourceId, COUNT(*) AS count FROM series WHERE inLibrary GROUP BY sourceId")
     fun countBySource(): Flow<List<SourceCount>>
 
+    /** The library, and what was read without adding it. */
+    @Query("SELECT * FROM series WHERE inLibrary OR lastReadAt > 0 ORDER BY id")
+    suspend fun known(): List<Series>
+
     @Insert
     suspend fun insert(series: Series): Long
+
+    @Insert
+    suspend fun insertAll(series: List<Series>)
+
+    /** Their chapters go with them. */
+    @Query("DELETE FROM series")
+    suspend fun deleteAll()
 
     @Update
     suspend fun update(series: Series)
@@ -87,6 +98,9 @@ interface SeriesDao {
     suspend fun deleteLeftovers(keep: Long)
 }
 
+/** Where the user is in a series, as a [Chapter.position]. */
+data class LastPlace(val seriesId: Long, val position: Int)
+
 data class SourceCount(val sourceId: Long, val count: Int)
 
 @Dao
@@ -104,11 +118,26 @@ interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE id = :id")
     fun watchOne(id: Long): Flow<Chapter?>
 
-    @Query("SELECT * FROM chapters WHERE download != 'None'")
+    @Query("SELECT * FROM chapters WHERE download IN ('Queued', 'Running', 'Done', 'Failed')")
     fun watchDownloads(): Flow<List<Chapter>>
+
+    /** Unread chapters of the library, in reading order. */
+    @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE s.inLibrary AND NOT c.read ORDER BY c.seriesId, c.position")
+    fun watchUnread(): Flow<List<Chapter>>
+
+    /** The last chapter of each series that was read or started. */
+    @Query("SELECT seriesId, MAX(position) AS position FROM chapters WHERE read OR progress > 0 GROUP BY seriesId")
+    fun watchPlaces(): Flow<List<LastPlace>>
+
+    /** What to download, the most important first. */
+    @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE c.download = 'Queued' ORDER BY c.asked DESC, s.lastReadAt DESC, c.seriesId, c.position")
+    suspend fun queue(): List<Chapter>
 
     @Query("SELECT * FROM chapters WHERE download = :state ORDER BY seriesId, position")
     suspend fun withDownload(state: DownloadState): List<Chapter>
+
+    @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE s.inLibrary OR s.lastReadAt > 0 ORDER BY c.id")
+    suspend fun known(): List<Chapter>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(chapters: List<Chapter>): List<Long>
@@ -122,7 +151,7 @@ interface ChapterDao {
     @Query("UPDATE chapters SET page = :page, pageOffset = :offset, progress = :progress, readAt = :at WHERE id = :id")
     suspend fun setPlace(id: Long, page: Int, offset: Float, progress: Float, at: Long)
 
-    @Query("UPDATE chapters SET read = 1, fresh = 0, page = 0, pageOffset = 0, progress = 0 WHERE id IN (:ids)")
+    @Query("UPDATE chapters SET read = 1, fresh = 0, page = 0, pageOffset = 0, progress = 0, asked = 0 WHERE id IN (:ids)")
     suspend fun markRead(ids: List<Long>)
 
     @Query("UPDATE chapters SET read = 0, page = 0, pageOffset = 0, progress = 0 WHERE id IN (:ids)")
@@ -130,6 +159,16 @@ interface ChapterDao {
 
     @Query("UPDATE chapters SET download = :state, bytes = :bytes WHERE id = :id")
     suspend fun setDownload(id: Long, state: DownloadState, bytes: Long = 0)
+
+    @Query("UPDATE chapters SET download = :state, asked = :asked WHERE id IN (:ids)")
+    suspend fun setSomeDownloads(ids: List<Long>, state: DownloadState, asked: Boolean)
+
+    /** SQLite on Android 10 takes at most 999 values in one statement. */
+    @Transaction
+    suspend fun setDownloads(ids: List<Long>, state: DownloadState, asked: Boolean = false) = ids.chunked(900).forEach { setSomeDownloads(it, state, asked) }
+
+    @Query("UPDATE chapters SET read = :read, fresh = :fresh, page = :page, pageOffset = :offset, progress = :progress, readAt = :at WHERE id = :id")
+    suspend fun setReading(id: Long, read: Boolean, fresh: Boolean, page: Int, offset: Float, progress: Float, at: Long)
 
     @Query("UPDATE chapters SET download = :to WHERE download = :from")
     suspend fun moveDownloads(from: DownloadState, to: DownloadState)

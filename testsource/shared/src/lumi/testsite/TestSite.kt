@@ -29,6 +29,8 @@ class TestSite(private val prefix: String, private val listed: List<TestSeries>,
         }
 
     override fun intercept(chain: Interceptor.Chain): Response {
+        // A file called test-offline makes the site unreachable, as if the phone had no internet.
+        if (File(Injekt.get<Application>().filesDir, "test-offline").exists()) throw java.net.UnknownHostException(HOST)
         val url = chain.request().url
         if (url.host != HOST) return chain.proceed(chain.request())
         Thread.sleep(waitMs)

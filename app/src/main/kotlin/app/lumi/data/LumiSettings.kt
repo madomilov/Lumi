@@ -32,6 +32,9 @@ data class LumiSettings(
     /** The main switch. Each series has its own as well. */
     val alerts: Boolean = true,
     val checkEveryHours: Int = 6,
+    val lastCheckAt: Long = 0,
+    /** Lumi asks once whether it may show alerts. After that it's up to Settings. */
+    val askedAboutAlerts: Boolean = false,
     val downloadsPaused: Boolean = false,
     val wifiOnly: Boolean = true,
     val keepAhead: Int = 5,

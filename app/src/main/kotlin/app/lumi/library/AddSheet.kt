@@ -1,5 +1,8 @@
 package app.lumi.library
 
+import kotlinx.coroutines.flow.first
+import app.lumi.downloads.connection
+import app.lumi.downloads.Connection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +70,16 @@ private fun Shell.add(parts: AppParts, seriesId: Long, startAt: Chapter?, caught
     hideSheet()
     parts.scope.launch {
         parts.library.add(seriesId, startAt, caughtUp)
-        say(if (caughtUp) "Added. You're caught up." else "Added to your library.")
+        val s = parts.settings.data.first()
+        val net = connection(parts.app).first()
+        say(
+            when {
+                caughtUp -> "Added. You're caught up."
+                s.downloadsPaused -> "Added to your library."
+                net == Connection.WiFi || net == Connection.Metered && !s.wifiOnly -> "Added. The next chapters are downloading."
+                else -> "Added. The next chapters will download over Wi-Fi."
+            },
+        )
     }
 }
 

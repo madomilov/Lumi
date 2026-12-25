@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "546f1410c055198104f095279e330d85",
+    "identityHash": "2d2496b39042fef23349be274041ed4b",
     "entities": [
       {
         "tableName": "series",
@@ -162,7 +162,7 @@
       },
       {
         "tableName": "chapters",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `seriesId` INTEGER NOT NULL, `url` TEXT NOT NULL, `name` TEXT NOT NULL, `number` REAL NOT NULL, `scanlator` TEXT, `uploadedAt` INTEGER NOT NULL, `foundAt` INTEGER NOT NULL, `position` INTEGER NOT NULL, `memo` TEXT NOT NULL, `read` INTEGER NOT NULL, `fresh` INTEGER NOT NULL, `page` INTEGER NOT NULL, `pageOffset` REAL NOT NULL, `progress` REAL NOT NULL, `readAt` INTEGER NOT NULL, `download` TEXT NOT NULL DEFAULT 'None', `bytes` INTEGER NOT NULL, FOREIGN KEY(`seriesId`) REFERENCES `series`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `seriesId` INTEGER NOT NULL, `url` TEXT NOT NULL, `name` TEXT NOT NULL, `number` REAL NOT NULL, `scanlator` TEXT, `uploadedAt` INTEGER NOT NULL, `foundAt` INTEGER NOT NULL, `position` INTEGER NOT NULL, `memo` TEXT NOT NULL, `read` INTEGER NOT NULL, `fresh` INTEGER NOT NULL, `page` INTEGER NOT NULL, `pageOffset` REAL NOT NULL, `progress` REAL NOT NULL, `readAt` INTEGER NOT NULL, `download` TEXT NOT NULL DEFAULT 'None', `bytes` INTEGER NOT NULL, `asked` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`seriesId`) REFERENCES `series`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -271,6 +271,13 @@
             "columnName": "bytes",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "asked",
+            "columnName": "asked",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -341,7 +348,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '546f1410c055198104f095279e330d85')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2d2496b39042fef23349be274041ed4b')"
     ]
   }
 }

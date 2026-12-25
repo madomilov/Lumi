@@ -1,0 +1,110 @@
+package app.lumi.updates
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import app.lumi.MainActivity
+import app.lumi.R
+import app.lumi.data.Chapter
+import app.lumi.data.Series
+import app.lumi.data.count
+import app.lumi.data.numberText
+import app.lumi.data.short
+import app.lumi.data.title
+import app.lumi.engine.SourceImage
+import app.lumi.ui.Screen
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+
+/** What an alert says and opens. */
+class Alert(val series: Series, val text: String, val opens: Screen)
+
+/**
+ * @param unread how many chapters of the series aren't read, with the new ones
+ */
+fun alertFor(series: Series, chapters: List<Chapter>, unread: Int): Alert {
+    val some = chapters.sortedBy { it.position }.distinctBy { if (it.number >= 0) it.number else it.id }
+    val one = some.singleOrNull()
+    val text = when {
+        one != null -> {
+            val name = one.title.takeIf { t -> one.numberText?.let { t != "Chapter $it" } ?: false }
+            one.short.replaceFirstChar { it.uppercase() } + " is out" + if (name != null) ": $name" else ""
+        }
+        some.first().numberText != null && some.last().numberText != null -> "Chapters ${some.first().numberText} ${if (some.size == 2) "and" else "to"} ${some.last().numberText} are out"
+        else -> count(some.size, "new chapter")
+    }
+    // Someone who's behind would skip chapters, and be spoiled, if this opened the new one.
+    return Alert(series, text, if (unread <= chapters.size) Screen.Reader(some.first().id) else Screen.Series(series.id))
+}
+
+/** Notifications about new chapters. */
+class Alerts(private val context: Context) {
+    private val manager = NotificationManagerCompat.from(context)
+
+    init {
+        context.getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(CHANNEL, "New chapters", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    /** False when Android blocks them, for the whole app or only for new chapters. */
+    val allowed: Boolean
+        get() = manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    @SuppressLint("MissingPermission")
+    suspend fun show(alerts: List<Alert>) {
+        if (!allowed || alerts.isEmpty()) return
+        for (a in alerts) manager.notify(a.series.id.toInt(), notification(a, group = alerts.size > 1))
+        if (alerts.size > 1) {
+            val all = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_alert)
+                .setContentTitle("New chapters in ${alerts.size} series").setContentText(alerts.joinToString { it.series.title })
+                .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true).setContentIntent(opening(Screen.Library, 0)).build()
+            manager.notify(SUMMARY, all)
+        }
+    }
+
+    private suspend fun notification(a: Alert, group: Boolean): Notification =
+        NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_alert).setColor(0xFF2B7FA3.toInt())
+            .setContentTitle(a.series.title).setContentText(a.text).setLargeIcon(cover(a.series))
+            .setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_SOCIAL).setContentIntent(opening(a.opens, a.series.id.toInt()))
+            .apply { if (group) setGroup(GROUP) }.build()
+
+    /** The upper part of the cover as a square, because that's where the faces are. */
+    private suspend fun cover(s: Series): Bitmap? {
+        val url = s.coverUrl ?: return null
+        val request = ImageRequest.Builder(context).data(SourceImage(s.sourceId, url)).size(512).allowHardware(false).build()
+        val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return null
+        val side = minOf(image.width, image.height)
+        return Bitmap.createBitmap(image, (image.width - side) / 2, ((image.height - side) * .22f).toInt(), side, side)
+    }
+
+    private fun opening(screen: Screen, code: Int): PendingIntent = PendingIntent.getActivity(
+        context, code, MainActivity.opening(context, screen), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    companion object {
+        const val CHANNEL = "chapters"
+        private const val GROUP = "chapters"
+        private const val SUMMARY = -1
+
+        /** Whether Lumi still has to ask before it may show alerts. */
+        fun mustAsk(context: Context) = Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
+        /** Android's own page for Lumi's notifications. */
+        fun settings(context: Context): Intent =
+            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+}

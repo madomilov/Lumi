@@ -1,5 +1,7 @@
 package app.lumi.data
 
+import kotlin.math.roundToInt
+import java.util.Locale
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -15,6 +17,16 @@ fun ago(time: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneI
         days < 60 -> "${days / 7} weeks ago"
         days < 730 -> "${days / 30} months ago"
         else -> "${days / 365} years ago"
+    }
+}
+
+/** "42 MB", with a space that never breaks the line. */
+fun megabytes(bytes: Long): String {
+    val mb = bytes / 1_000_000.0
+    return when {
+        mb >= 1000 -> String.format(Locale.ENGLISH, "%.1f\u00A0GB", mb / 1000)
+        mb >= 1 || bytes == 0L -> "${mb.roundToInt()}\u00A0MB"
+        else -> "Less than 1\u00A0MB"
     }
 }
 

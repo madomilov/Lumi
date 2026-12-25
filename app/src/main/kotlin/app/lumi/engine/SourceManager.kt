@@ -1,5 +1,6 @@
 package app.lumi.engine
 
+import java.io.File
 import android.content.Context
 import androidx.datastore.core.DataStore
 import app.lumi.data.LumiSettings
@@ -72,6 +73,18 @@ class SourceManager(
         val removed = loader.remove(packageName)
         _plugins.value = _plugins.value?.filter { it.packageName != packageName }
         return@withLock { if (removed != null) add(removed) }
+    }
+
+    /** The names and files of all plugins, for a backup. */
+    suspend fun files(): List<Pair<String, File>> = plugins.filterNotNull().first().mapNotNull { p -> loader.file(p.packageName)?.let { p.name to it } }
+
+    /** Makes the plugins the ones in [files]. One that's here in a newer version stays as it is. */
+    suspend fun replaceAll(files: List<File>) = changes.withLock {
+        val new = files.mapNotNull { runCatching { loader.inspect(it.inputStream()) }.getOrNull() }
+        val names = new.mapTo(HashSet()) { it.info.packageName }
+        _plugins.value.orEmpty().filter { it.packageName !in names }.forEach { loader.remove(it.packageName)?.discard() }
+        new.forEach { runCatching { loader.add(it) } }
+        _plugins.value = loader.loadAll()
     }
 
     suspend fun setOn(id: Long, on: Boolean) {

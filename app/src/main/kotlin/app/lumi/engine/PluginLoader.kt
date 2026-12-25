@@ -63,6 +63,8 @@ class PluginLoader(private val context: Context) {
         }
     }
 
+    fun file(packageName: String): File? = fileOf(packageName).takeIf { it.exists() }
+
     /** Returns the removed plugin, so that it can be added again. */
     suspend fun remove(packageName: String): Candidate? = withContext(Dispatchers.IO) {
         val file = fileOf(packageName)

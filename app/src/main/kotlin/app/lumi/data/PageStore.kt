@@ -1,5 +1,12 @@
 package app.lumi.data
 
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import android.graphics.BitmapFactory
 import android.content.Context
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
@@ -130,9 +137,95 @@ class PageStore(
         if (!part.renameTo(file)) throw IOException("There's no room to save the page.")
     }
 
-    suspend fun deleteDownload(chapter: Chapter) = withContext(Dispatchers.IO) {
+    /**
+     * Saves a whole chapter on the phone. Pages that are there already, from an earlier try or from
+     * reading, aren't loaded again. Throws what went wrong. Returns the size in bytes.
+     */
+    suspend fun download(chapter: Chapter, onProgress: (Float) -> Unit): Long = withContext(Dispatchers.IO) {
+        val folder = downloadFolder(chapter)
+        val seen = File(cache, "${chapter.id}")
+        val series = db.series().get(chapter.seriesId) ?: throw IOException("This series is gone.")
+        val source = sourceOf(series.sourceId) ?: throw SourceMissing()
+        val pages = source.getPageList(chapter.toSource())
+        if (pages.isEmpty()) throw IOException("The source has no pages for this chapter.")
+        // Pages of an older version of this chapter would end up behind the new ones.
+        folder.listFiles().orEmpty().filter { (it.name.toIntOrNull() ?: Int.MAX_VALUE) >= pages.size }.forEach { it.delete() }
+        val done = AtomicInteger()
+        val turns = Semaphore(3)
+        coroutineScope {
+            pages.forEachIndexed { i, page ->
+                launch {
+                    turns.withPermit {
+                        val file = File(folder, "%04d".format(i))
+                        val had = File(seen, file.name)
+                        if (file.length() == 0L && had.length() > 0) {
+                            folder.mkdirs()
+                            val part = File(file.path + PART)
+                            had.copyTo(part, overwrite = true)
+                            part.renameTo(file)
+                        }
+                        if (file.length() == 0L) fetchPatiently(source as? HttpSource, page, file)
+                        if (!isImage(file)) {
+                            file.delete()
+                            throw NotAnImage()
+                        }
+                        onProgress(done.incrementAndGet().toFloat() / pages.size)
+                    }
+                }
+            }
+        }
+        folder.listFiles().orEmpty().sumOf { it.length() }
+    }
+
+    /** One dropped connection in a chapter of fifty pages is normal. */
+    private suspend fun fetchPatiently(source: HttpSource?, page: Page, file: File) {
+        for (wait in listOf(1_000L, 3_000L)) {
+            try {
+                return fetch(source, page, file) {}
+            } catch (e: IOException) {
+                delay(wait)
+            }
+        }
+        fetch(source, page, file) {}
+    }
+
+    /** Some sites answer with a web page that says no, as if it were the image. */
+    private fun isImage(file: File): Boolean {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, size)
+        return size.outWidth > 0
+    }
+
+    /** Hands the pages of a downloaded chapter to another one that takes its place. */
+    fun moveDownload(from: Chapter, to: Chapter): Boolean {
+        val target = downloadFolder(to)
+        target.deleteRecursively()
+        target.parentFile?.mkdirs()
+        return downloadFolder(from).renameTo(target)
+    }
+
+    /** Deletes folders that no chapter in the database knows about, such as after a crash. */
+    suspend fun sweep() = withContext(Dispatchers.IO) {
+        for (series in downloads.listFiles().orEmpty()) {
+            for (folder in series.listFiles().orEmpty()) {
+                val state = folder.name.toLongOrNull()?.let { db.chapters().get(it) }?.download
+                if (state == null || state == DownloadState.None || state == DownloadState.Skipped) folder.deleteRecursively()
+            }
+            if (series.list().isNullOrEmpty()) series.delete()
+        }
+    }
+
+    /** Everything on the phone goes, because the chapters it belongs to are being replaced. */
+    suspend fun clear() = withContext(Dispatchers.IO) {
+        downloads.deleteRecursively()
+        cache.deleteRecursively()
+    }
+
+    fun roomLeft(): Long = context.filesDir.usableSpace
+
+    suspend fun deleteDownload(chapter: Chapter, state: DownloadState = DownloadState.None) = withContext(Dispatchers.IO) {
         downloadFolder(chapter).deleteRecursively()
-        db.chapters().setDownload(chapter.id, DownloadState.None)
+        db.chapters().setDownload(chapter.id, state)
     }
 
     /** Keeps the cache from growing forever: drops the chapters opened longest ago. */
@@ -150,10 +243,16 @@ class PageStore(
     }
 }
 
-/** Turns an error into words that say what happened. */
+/** The site sent something else in place of a page. */
+class NotAnImage : IOException("The site sent something that isn't a page.")
+
 /** The site refuses apps until a person has opened it and passed its check. */
 val Throwable.wantsPerson: Boolean get() = this is eu.kanade.tachiyomi.network.HttpException && (code == 403 || code == 503)
 
+/** Nothing is wrong with the chapter itself: the internet or the site is down, so it's worth trying again later. */
+val Throwable.passes: Boolean get() = this is IOException && this !is eu.kanade.tachiyomi.network.HttpException && this !is NotAnImage
+
+/** Turns an error into words that say what happened. */
 fun friendlyMessage(e: Throwable): String = when (e) {
     is SourceMissing -> e.message!!
     is java.net.UnknownHostException, is java.net.ConnectException -> "Couldn't connect. Check your internet."

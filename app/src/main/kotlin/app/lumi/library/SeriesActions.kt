@@ -1,5 +1,10 @@
 package app.lumi.library
 
+import kotlinx.coroutines.flow.first
+import app.lumi.ui.theme.Lumi
+import app.lumi.data.megabytes
+import app.lumi.data.count
+import app.lumi.data.DownloadState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -30,7 +35,14 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
     fun pin(s: Series) = run {
         val on = !s.pinned
         library.setPinned(s.id, on)
-        shell.say(if (on) "Pinned. Chapters stay on this phone after you read them." else "Unpinned. Chapters are deleted after you read them.")
+        val read = if (on) 0 else library.chaptersOnce(s.id).count { it.read && !it.asked && it.download == DownloadState.Done }
+        val words = when {
+            on -> "Pinned. Chapters stay on this phone after you read them."
+            read > 0 -> "Unpinned. ${count(read, "read chapter")} deleted."
+            else -> "Unpinned. Chapters are deleted after you read them."
+        }
+        // They're deleted a moment later, so pinning it again in time keeps them.
+        if (read > 0) shell.say(words, "Undo") { run { library.setPinned(s.id, true) } } else shell.say(words)
     }
 
     fun alerts(s: Series) = run {
@@ -38,7 +50,10 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
         shell.say(if (!s.alerts) "You'll get an alert for each new chapter." else "No alerts for this series.")
     }
 
-    fun remove(s: Series) = undoable(s.id, "Removed ${s.title}.") { library.remove(s.id) }
+    fun remove(s: Series) = run {
+        val some = library.chaptersOnce(s.id).any { it.download == DownloadState.Done }
+        undoable(s.id, if (some) "Removed ${s.title} and its downloads." else "Removed ${s.title}.") { library.remove(s.id) }
+    }
 
     fun markAll(s: Series, read: Boolean) = undoable(s.id, "Every chapter marked as ${if (read) "read" else "unread"}.") {
         val all = library.chaptersOnce(s.id)
@@ -79,20 +94,59 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
     }
 
     /** The three dots on a series page. */
-    fun seriesMenu(s: Series, unread: Int) = shell.showSheet {
+    fun seriesMenu(s: Series, unread: Int, bytes: Long) = shell.showSheet {
         SheetTitle(s.title)
         if (unread > 0) {
             Row2("Mark every chapter as read", "$unread to read", icon = Icons.Check, onClick = { markAll(s, true) })
         } else {
             Row2("Mark every chapter as unread", null, icon = Icons.Refresh, onClick = { markAll(s, false) })
         }
+        Row2("Downloads", if (bytes == 0L) "Nothing on this phone" else "${megabytes(bytes)} on this phone", icon = Icons.Download, onClick = { downloadsMenu(s) })
         Row2("Remove from library", "Also deletes its downloads", icon = Icons.Trash, onClick = { remove(s) })
     }
 
-    fun chapterMenu(c: Chapter, first: Boolean) = shell.showSheet {
+    /** The three dots beside a series on the Downloads page. */
+    fun downloadsMenu(s: Series) = run {
+        val all = library.chaptersOnce(s.id)
+        val here = all.filter { it.download == DownloadState.Done }
+        val stuck = s.id in parts.downloads.problems.value
+        val failed = all.count { it.download == DownloadState.Failed || stuck && it.download == DownloadState.Queued }
+        shell.showSheet {
+            SheetTitle(s.title)
+            Txt(if (here.isEmpty()) "Nothing on this phone yet." else "${count(here.size, "chapter")} on this phone, ${megabytes(here.sumOf { it.bytes })}.", Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 8.dp), color = Lumi.colors.ink2)
+            if (failed > 0) Row2("Try again now", "${count(failed, "chapter")} didn't load", icon = Icons.Refresh, onClick = { retry(s) })
+            PinRow(s)
+            if (here.isNotEmpty()) Row2("Delete its downloads", "The next 5 will download again", icon = Icons.Trash, onClick = { deleteAll(s) })
+        }
+    }
+
+    private fun retry(s: Series) = run { parts.downloads.retry(s.id) }
+    private fun deleteAll(s: Series) = run { shell.say("Deleted ${megabytes(parts.downloads.deleteAll(s.id))}.") }
+
+    private fun download(c: Chapter) = run {
+        val source = library.series(c.seriesId).first()?.sourceId
+        if (source == null || parts.sources.get(source) == null) {
+            shell.say("${source?.let(parts.sources::name) ?: "Its source"} is off, so this can't download.")
+        } else {
+            parts.downloads.ask(c)
+            shell.say("Downloading ${c.short}.")
+        }
+    }
+
+    private fun delete(c: Chapter) = run {
+        parts.downloads.delete(c)
+        shell.say("${c.short.replaceFirstChar { it.uppercase() }} deleted from this phone.")
+    }
+
+    fun chapterMenu(c: Chapter, first: Boolean, inLibrary: Boolean) = shell.showSheet {
         SheetTitle(c.heading)
         Row2(if (c.read) "Mark as unread" else "Mark as read", null, icon = Icons.Check, onClick = { mark(c, !c.read) })
         if (!first) Row2("Mark all before this as read", null, icon = Icons.List, onClick = { markBefore(c) })
+        when {
+            c.download == DownloadState.Done -> Row2("Delete from this phone", megabytes(c.bytes), icon = Icons.Trash, onClick = { delete(c) })
+            // Chapters of other series would be deleted again right away.
+            inLibrary && c.download != DownloadState.Running -> Row2("Download to this phone", null, icon = Icons.Download, onClick = { download(c) })
+        }
     }
 
     @Composable

@@ -139,6 +139,7 @@ class ReaderModel(private val parts: AppParts, chapterId: Long) : ViewModel() {
     private fun add(chapter: Chapter, resume: Boolean): Section {
         val section = Section(chapter, viewModelScope + SupervisorJob(viewModelScope.coroutineContext[Job]))
         sections += section
+        parts.downloads.opened(chapter.id)
         load(section, resume)
         parts.scope.launch { parts.library.touch(chapter.seriesId) }
         return section
@@ -198,6 +199,7 @@ class ReaderModel(private val parts: AppParts, chapterId: Long) : ViewModel() {
     private fun drop(section: Section) {
         section.scope.cancel()
         sections.remove(section)
+        parts.downloads.closed(section.chapter.id)
         val left = section.images.values.toList()
         parts.scope.launch { left.forEach { it.close() } }
     }

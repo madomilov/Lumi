@@ -72,7 +72,7 @@ class PluginTest {
         assertEquals(1, source.getSearchManga(1, search, FilterList()).mangas.size)
 
         val db = Room.inMemoryDatabaseBuilder(app, LumiDatabase::class.java).build()
-        val library = LibraryRepository(db) { source }
+        val library = LibraryRepository(db, { source }, { _, _ -> false })
         val pages = PageStore(context, db) { source }
 
         val id = library.open(source, popular.mangas.first())

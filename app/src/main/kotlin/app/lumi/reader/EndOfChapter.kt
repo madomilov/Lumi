@@ -73,7 +73,12 @@ fun EndOfChapter(model: ReaderModel, section: Section, prefs: ReaderSettings) {
         section.pages == null -> PencilSketch(PageFrame, Modifier.fillMaxWidth().aspectRatio(412f / 560f))
         next != null -> Page(prefs) { front, button ->
             Title("End of ${section.chapter.short}", front)
-            val done = if (section.read && model.series?.inLibrary == true) "Marked as read. " else ""
+            val done = when {
+                !section.read || model.series?.inLibrary != true -> ""
+                section.pages?.onPhone != true -> "Marked as read. "
+                model.series?.pinned == true -> "Kept on this phone, because it's pinned. "
+                else -> "Read and deleted from this phone. "
+            }
             val more = if (prefs.flowIntoNext) "Keep scrolling for the next one." else ""
             Words(done + more, front)
             button("Read ${next.short}", null) { model.show(next) }

@@ -1,5 +1,11 @@
 package app.lumi
 
+import kotlinx.coroutines.launch
+import app.lumi.updates.CheckWorker
+import app.lumi.updates.Alerts
+import app.lumi.downloads.Downloads
+import app.lumi.backup.Backups
+import app.lumi.backup.BackupWorker
 import kotlinx.coroutines.flow.MutableSharedFlow
 import app.lumi.engine.SourceLists
 import android.app.Application
@@ -47,7 +53,7 @@ class LumiApp : Application(), SingletonImageLoader.Factory {
 }
 
 /** Everything that lives as long as the app. */
-class AppParts(app: Application) {
+class AppParts(val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val network = NetworkHelper(app)
 
@@ -63,12 +69,19 @@ class AppParts(app: Application) {
 
     /** Sources whose website the user just visited, so that whatever failed can try again. */
     val visited = MutableSharedFlow<Long>(extraBufferCapacity = 4)
-    val library = LibraryRepository(database, sources::get)
     val pages = PageStore(app, database, sources::get)
-    val checker = UpdateChecker(database, library, sources)
+    val library = LibraryRepository(database, sources::get, pages::moveDownload)
+    val checker = UpdateChecker(database, library, sources, settings)
+    val alerts = Alerts(app)
+    val downloads = Downloads(app, database, pages, sources, settings, scope)
+    val backups = Backups(app, database, settings, sources, downloads)
 
     init {
         Banners(database, network.client).start(scope)
+        downloads.start()
+        CheckWorker.start(this)
+        BackupWorker.start(this)
+        scope.launch { pages.trimCache() }
     }
 }
 

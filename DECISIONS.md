@@ -35,3 +35,30 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **When a site wants to check that you're a person,** Lumi opens the site inside the app and you pass the check yourself. Lumi never solves these on its own.
 - **The same series on several sources** is one search result, matched by exact title.
 - **Two or more failing sources** share one line above the results, with a "Show" link.
+
+## Step 5: downloads, alerts and backup
+
+**Downloads**
+- "Wi-Fi" means any connection Android doesn't count as limited. A phone hotspot counts as mobile data.
+- Android decides the exact moment, so a download can start a little later when Lumi is closed. There's no permanent notification while it loads. After ten minutes Android may stop it, and it carries on later.
+- The five boxes on the Downloads page show the series' cover, like in the design. Pages from the chapters could spoil them.
+- A chapter you delete by hand doesn't come back by itself. You can download it again from its menu.
+- You can also download any single chapter from its menu, further ahead than the next five.
+- If you skip ahead, downloads from before that point stay until you read or delete them.
+- Lumi stops downloading when the phone has less than 500 MB free.
+- Changing a series to another source moves its downloads along.
+- If a source fails twice, Lumi leaves it alone and tries again later. Opening Lumi or tapping "Try again now" tries right away.
+
+**Alerts**
+- Lumi looks every 6 hours. You can change that to 1, 12 or 24.
+- It keeps looking with alerts turned off, because the "new" marks and the downloads need it.
+- Tapping an alert opens the new chapter if you had read everything before it. Otherwise it opens the series page, so it can't spoil anything.
+- Android's question about alerts comes once, after you add your first series.
+
+**Backup**
+- A backup is one zip file with your library, progress, settings and sources. Downloaded chapters aren't in it.
+- Without a choice from you, it goes to Documents/Lumi on the phone. That doesn't help if you lose the phone, so pick a folder that syncs.
+- Lumi keeps one backup a day for the last 7 days, and never backs up an empty library.
+- After you install Lumi again, Android hides the old backups from it. "Pick a backup file" opens the right folder.
+- Restoring replaces everything, and can be undone until you restore again or close the message.
+- If the nightly backup fails, only the Settings page says so.

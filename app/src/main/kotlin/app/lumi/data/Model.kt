@@ -1,5 +1,6 @@
 package app.lumi.data
 
+import kotlinx.serialization.Serializable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -10,6 +11,7 @@ import androidx.room.PrimaryKey
  * A series Lumi knows about. Opening one from Search saves it too, with [inLibrary] false, so that
  * reading without adding it still keeps your place.
  */
+@Serializable
 @Entity(tableName = "series", indices = [Index("sourceId", "url", unique = true), Index("inLibrary")])
 data class Series(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -46,6 +48,7 @@ data class Series(
     val bannerCheckedAt: Long = 0,
 )
 
+@Serializable
 @Entity(
     tableName = "chapters",
     foreignKeys = [ForeignKey(Series::class, ["id"], ["seriesId"], onDelete = ForeignKey.CASCADE)],
@@ -76,11 +79,17 @@ data class Chapter(
     @ColumnInfo(defaultValue = "None") val download: DownloadState = DownloadState.None,
     /** Size on the phone in bytes. */
     val bytes: Long = 0,
+    /** The user asked for this download, so it isn't only here because it's one of the next few. */
+    @ColumnInfo(defaultValue = "0") val asked: Boolean = false,
 ) {
     val started: Boolean get() = !read && progress > 0f
 }
 
-enum class DownloadState { None, Queued, Running, Done, Failed }
+enum class DownloadState {
+    None, Queued, Running, Done, Failed,
+    /** The user deleted it, so it doesn't come back by itself. */
+    Skipped,
+}
 
 /** A library series with the numbers its panel shows. */
 data class SeriesCard(
@@ -94,5 +103,6 @@ data class SeriesCard(
     val caughtUp: Boolean get() = unread == 0
 }
 
+@Serializable
 @Entity(tableName = "searches")
 data class PastSearch(@PrimaryKey val text: String, val at: Long)

@@ -1,5 +1,15 @@
 package app.lumi.ui
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import app.lumi.updates.Alerts
+import app.lumi.lumi
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import app.lumi.settings.SettingsScreen
+import app.lumi.downloads.DownloadsScreen
 import app.lumi.sources.SiteScreen
 import app.lumi.sources.PickScreen
 import androidx.core.view.WindowCompat
@@ -102,7 +112,9 @@ import kotlinx.serialization.Serializable
 sealed interface Screen {
     @Serializable data object Library : Screen
     @Serializable data object Search : Screen
+    @Serializable data object Downloads : Screen
     @Serializable data object Sources : Screen
+    @Serializable data object Settings : Screen
     @Serializable data class Series(val id: Long) : Screen
     /** The sources on a list, to pick from. */
     @Serializable data class Pick(val link: String) : Screen
@@ -223,13 +235,22 @@ private class Tab(val screen: Screen, val name: String, val icon: LumiIcon)
 private val tabs = listOf(
     Tab(Screen.Library, "Library", Icons.Library),
     Tab(Screen.Search, "Search", Icons.Search),
+    Tab(Screen.Downloads, "Downloads", Icons.Download),
     Tab(Screen.Sources, "Sources", Icons.Source),
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun LumiRoot(nav: NavHostController = rememberNavController()) {
+fun LumiRoot(goTo: MutableStateFlow<Screen?> = MutableStateFlow(null), nav: NavHostController = rememberNavController()) {
     val shell = remember(nav) { Shell(nav) }
+    val place by goTo.collectAsStateWithLifecycle()
+    LaunchedEffect(place) {
+        val to = place ?: return@LaunchedEffect
+        goTo.value = null
+        // From one open chapter to another there's nothing to go back to in between.
+        if (nav.currentDestination?.hasRoute(Screen.Reader::class) == true) shell.swap(to) else shell.open(to)
+    }
+    AskAboutAlerts()
     val entry by nav.currentBackStackEntryAsState()
     val tab = tabs.find { t -> entry?.destination?.hasRoute(t.screen::class) == true }
 
@@ -259,6 +280,8 @@ fun LumiRoot(nav: NavHostController = rememberNavController()) {
                         composable<Screen.Library> { Place { LibraryScreen() } }
                         composable<Screen.Search> { Place { Page { SearchScreen() } } }
                         composable<Screen.Sources> { Place { Page { SourcesScreen() } } }
+                        composable<Screen.Downloads> { Place { Page { DownloadsScreen() } } }
+                        composable<Screen.Settings> { Place { Page { SettingsScreen() } } }
                         composable<Screen.Pick> { Place { Page { PickScreen(it.toRoute<Screen.Pick>().link) } } }
                         composable<Screen.Site> { Place { SiteScreen(it.toRoute<Screen.Site>().sourceId) } }
                         composable<Screen.Series> { Place { SeriesScreen(it.toRoute<Screen.Series>().id) } }
@@ -270,6 +293,21 @@ fun LumiRoot(nav: NavHostController = rememberNavController()) {
             ToastHost(shell, Modifier.align(Alignment.BottomCenter).padding(bottom = if (tab != null) 68.dp else 0.dp))
             SheetHost(shell)
         }
+    }
+}
+
+/** Asks Android for permission to show alerts, once, after the first series is in the library. */
+@Composable
+private fun AskAboutAlerts() {
+    val parts = LocalContext.current.lumi
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        parts.library.library().first { it.isNotEmpty() }
+        val s = parts.settings.data.first()
+        if (s.askedAboutAlerts || !s.alerts || !Alerts.mustAsk(parts.app)) return@LaunchedEffect
+        delay(1_500)
+        parts.settings.updateData { it.copy(askedAboutAlerts = true) }
+        ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 }
 

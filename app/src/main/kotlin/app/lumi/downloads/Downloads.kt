@@ -1,0 +1,242 @@
+package app.lumi.downloads
+
+import kotlinx.coroutines.Dispatchers
+import androidx.work.WorkInfo
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import app.lumi.data.Chapter
+import app.lumi.data.DownloadState
+import app.lumi.data.LumiDatabase
+import app.lumi.data.LumiSettings
+import app.lumi.data.PageStore
+import app.lumi.data.ahead
+import app.lumi.data.friendlyMessage
+import app.lumi.data.passes
+import app.lumi.engine.SourceManager
+import app.lumi.lumi
+import eu.kanade.tachiyomi.network.HttpException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
+
+/**
+ * Keeps the next few chapters of every library series on the phone, and deletes them once they're
+ * read. What to load is written down in the database, so it goes on after the app or the phone restarts.
+ */
+class Downloads(
+    private val context: Context,
+    private val db: LumiDatabase,
+    private val pages: PageStore,
+    private val sources: SourceManager,
+    private val settings: DataStore<LumiSettings>,
+    private val scope: CoroutineScope,
+) {
+    private val chapters = db.chapters()
+    private val planning = Mutex()
+
+    private val _progress = MutableStateFlow<Map<Long, Float>>(emptyMap())
+    /** How far the chapters are that load right now, by id. */
+    val progress: StateFlow<Map<Long, Float>> = _progress.asStateFlow()
+
+    private val _problems = MutableStateFlow<Map<Long, String>>(emptyMap())
+    /** What went wrong last, by series. */
+    val problems: StateFlow<Map<Long, String>> = _problems.asStateFlow()
+
+    /** Chapters that are open in the reader. They're deleted once the reader lets go of them. */
+    private val open = MutableStateFlow<Set<Long>>(emptySet())
+
+    fun opened(chapterId: Long) = open.update { it + chapterId }
+    fun closed(chapterId: Long) = open.update { it - chapterId }
+
+    @OptIn(FlowPreview::class)
+    fun start() {
+        val changes: Flow<Unit> = merge(
+            db.invalidationTracker.createFlow("series", "chapters").map { },
+            sources.entries.map { },
+            open.map { },
+        )
+        scope.launch { changes.debounce(1_500).collect { plan() } }
+        scope.launch {
+            pages.sweep()
+            // Longer than the "Undo" message stays, so an undo always finds its chapters.
+            changes.debounce(7_000).collect { clean() }
+        }
+        scope.launch {
+            settings.data.map { it.downloadsPaused to it.wifiOnly }.distinctUntilChanged().drop(1).collect { (paused, _) ->
+                if (paused) WorkManager.getInstance(context).cancelUniqueWork(WORK) else go(ExistingWorkPolicy.REPLACE)
+            }
+        }
+    }
+
+    /** Queues what should be on the phone and isn't, and starts loading. */
+    suspend fun plan() = planning.withLock {
+        val now = settings.data.first()
+        val library = db.series().libraryOnce().associateBy { it.id }
+        val usable = library.values.map { it.sourceId }.distinct().filter { sources.get(it) != null }.toSet()
+        val places = chapters.watchPlaces().first().associate { it.seriesId to it.position }
+        val wanted = chapters.watchUnread().first().groupBy { it.seriesId }
+            .filterKeys { library[it]?.sourceId in usable }
+            .flatMap { (series, unread) -> ahead(unread, places[series], now.keepAhead).all }
+        val ids = wanted.mapTo(HashSet()) { it.id }
+
+        val waiting = chapters.withDownload(DownloadState.Queued) + chapters.withDownload(DownloadState.Failed)
+        chapters.setDownloads(waiting.filter { !it.asked && it.id !in ids }.map { it.id }, DownloadState.None)
+        chapters.setDownloads(wanted.filter { it.download == DownloadState.None }.map { it.id }, DownloadState.Queued)
+        if (!now.downloadsPaused && chapters.queue().any { c -> (library[c.seriesId] ?: db.series().get(c.seriesId))?.sourceId?.let { sources.get(it) } != null }) {
+            go(ExistingWorkPolicy.KEEP)
+        }
+    }
+
+    /** Deletes what was read, unless its series is pinned, and what's no longer in the library. */
+    private suspend fun clean() {
+        for (c in chapters.withDownload(DownloadState.Done)) {
+            if (c.id in open.value) continue
+            val series = db.series().get(c.seriesId)
+            if (series == null || !series.inLibrary || c.read && !c.asked && !series.pinned) pages.deleteDownload(c)
+        }
+    }
+
+    /** The user wants this chapter, whatever else there is to load. */
+    suspend fun ask(chapter: Chapter) {
+        chapters.setDownloads(listOf(chapter.id), DownloadState.Queued, asked = true)
+        go(if (holdingOff()) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
+    }
+
+    /** Deletes a chapter, and doesn't load it again by itself. */
+    suspend fun delete(chapter: Chapter) = pages.deleteDownload(chapter, DownloadState.Skipped)
+
+    /** Deletes everything of a series. The next few load again. Returns how many bytes that freed. */
+    suspend fun deleteAll(seriesId: Long): Long {
+        val all = chapters.of(seriesId).filter { it.download != DownloadState.None }
+        all.filter { it.id !in open.value }.forEach { pages.deleteDownload(it) }
+        return all.sumOf { it.bytes }
+    }
+
+    /** Gives chapters that failed another chance, of one series or of all. */
+    suspend fun retry(seriesId: Long? = null) {
+        val failed = chapters.withDownload(DownloadState.Failed).filter { seriesId == null || it.seriesId == seriesId }
+        if (failed.isEmpty() && !holdingOff()) return
+        failed.groupBy { it.asked }.forEach { (asked, some) -> chapters.setDownloads(some.map { it.id }, DownloadState.Queued, asked) }
+        _problems.update { p -> if (seriesId == null) emptyMap() else p - seriesId }
+        if (!settings.data.first().downloadsPaused) go(ExistingWorkPolicy.REPLACE)
+    }
+
+    /** After a failure Android waits longer and longer before it tries again. Someone who opens Lumi shouldn't have to. */
+    suspend fun hurry() {
+        if (!settings.data.first().downloadsPaused && holdingOff()) go(ExistingWorkPolicy.REPLACE)
+    }
+
+    private suspend fun holdingOff() = withContext(Dispatchers.IO) {
+        WorkManager.getInstance(context).getWorkInfosForUniqueWork(WORK).get().any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }
+    }
+
+    private suspend fun go(policy: ExistingWorkPolicy) {
+        val needs = Constraints(requiredNetworkType = if (settings.data.first().wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+        val work = OneTimeWorkRequestBuilder<DownloadWorker>().setConstraints(needs).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK, policy, work)
+    }
+
+    /**
+     * Loads the queue, one chapter at a time. A source that fails twice is left alone, and the others go on.
+     *
+     * @param lastTry chapters that still don't load are marked as failed instead of waiting for another try
+     * @return false if something is worth trying again soon
+     */
+    internal suspend fun run(lastTry: Boolean): Boolean {
+        chapters.moveDownloads(DownloadState.Running, DownloadState.Queued)
+        val strikes = mutableMapOf<Long, Int>()
+        val tried = mutableSetOf<Long>()
+        var later = false
+        while (pages.roomLeft() > SPARE) {
+            val next = chapters.queue().firstOrNull { c ->
+                if (c.id in tried) return@firstOrNull false
+                val source = db.series().get(c.seriesId)?.sourceId ?: return@firstOrNull false
+                (strikes[source] ?: 0) < 2 && sources.get(source) != null
+            } ?: break
+            tried += next.id
+            val source = db.series().get(next.seriesId)?.sourceId ?: continue
+            try {
+                load(next)
+                strikes.remove(source)
+                _problems.update { it - next.seriesId }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _problems.update { it + (next.seriesId to friendlyMessage(e)) }
+                val again = e.passes && !lastTry
+                chapters.setDownload(next.id, if (again) DownloadState.Queued else DownloadState.Failed)
+                later = later || again
+                // A site that wants to see a person, or asks to slow down, will say the same about every chapter.
+                val refused = e is HttpException && e.code in setOf(403, 429, 503)
+                strikes[source] = (strikes[source] ?: 0) + if (refused) 2 else 1
+            }
+        }
+        // What's left belongs to sources that don't work now. The next check for new chapters tries them again.
+        if (!later) {
+            val down = strikes.filterValues { it >= 2 }.keys
+            chapters.queue().filter { db.series().get(it.seriesId)?.sourceId in down }.groupBy { it.asked }
+                .forEach { (asked, some) -> chapters.setDownloads(some.map { it.id }, DownloadState.Failed, asked) }
+        }
+        return !later
+    }
+
+    private suspend fun load(chapter: Chapter) {
+        chapters.setDownload(chapter.id, DownloadState.Running)
+        _progress.update { it + (chapter.id to 0f) }
+        try {
+            val bytes = pages.download(chapter) { done -> _progress.update { it + (chapter.id to done) } }
+            chapters.setDownload(chapter.id, DownloadState.Done, bytes)
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { chapters.setDownload(chapter.id, DownloadState.Queued) }
+            throw e
+        } finally {
+            _progress.update { it - chapter.id }
+        }
+    }
+
+    /** Forgets everything on the phone, before a restored library takes its place. */
+    suspend fun forgetAll() {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK)
+        pages.clear()
+        _problems.value = emptyMap()
+    }
+
+    val full: Boolean get() = pages.roomLeft() <= SPARE
+
+    companion object {
+        private const val WORK = "downloads"
+        /** Downloads stop before the phone is really full, so nothing else on it gets into trouble. */
+        private const val SPARE = 500L * 1024 * 1024
+    }
+}
+
+/** Android runs this when there's Wi-Fi, also while Lumi is closed. After ten minutes it stops, and carries on a bit later. */
+class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result =
+        if (applicationContext.lumi.downloads.run(lastTry = runAttemptCount >= 4)) Result.success() else Result.retry()
+}

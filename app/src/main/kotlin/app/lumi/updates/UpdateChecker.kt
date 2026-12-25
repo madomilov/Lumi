@@ -1,5 +1,7 @@
 package app.lumi.updates
 
+import app.lumi.data.LumiSettings
+import androidx.datastore.core.DataStore
 import app.lumi.data.Chapter
 import app.lumi.data.LibraryRepository
 import app.lumi.data.LumiDatabase
@@ -21,7 +23,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 
 /** Asks every source for new chapters of the series in the library. */
-class UpdateChecker(private val db: LumiDatabase, private val library: LibraryRepository, private val sources: SourceManager) {
+class UpdateChecker(
+    private val db: LumiDatabase,
+    private val library: LibraryRepository,
+    private val sources: SourceManager,
+    private val settings: DataStore<LumiSettings>,
+) {
     class Found(val series: Series, val chapters: List<Chapter>)
 
     /** [silent] are the names of sources that didn't answer. */
@@ -38,6 +45,7 @@ class UpdateChecker(private val db: LumiDatabase, private val library: LibraryRe
             val series = db.series().libraryOnce().filter { it.status != SManga.COMPLETED && it.status != SManga.CANCELLED && it.status != SManga.PUBLISHING_FINISHED }
             coroutineScope {
                 val answers = series.groupBy { it.sourceId }.map { (id, some) -> async { ask(id, some) } }.awaitAll()
+                settings.updateData { it.copy(lastCheckAt = System.currentTimeMillis()) }
                 Result(answers.flatMap { it.found }, answers.flatMapTo(sortedSetOf()) { it.silent }, answers.sumOf { it.asked })
             }
         } finally {

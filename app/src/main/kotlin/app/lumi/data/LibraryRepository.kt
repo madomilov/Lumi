@@ -15,7 +15,12 @@ import kotlinx.serialization.json.JsonObject
 class SourceMissing : Exception("Its source isn't on this phone, or it's switched off.")
 
 /** Series and chapters: what's saved, and bringing in changes from sources. */
-class LibraryRepository(private val db: LumiDatabase, private val sourceOf: suspend (Long) -> Source?) {
+class LibraryRepository(
+    private val db: LumiDatabase,
+    private val sourceOf: suspend (Long) -> Source?,
+    /** Gives the downloaded pages of one chapter to another. False if that didn't work. */
+    private val moveDownload: (from: Chapter, to: Chapter) -> Boolean,
+) {
     private val seriesDao = db.series()
     private val chapterDao = db.chapters()
 
@@ -61,7 +66,7 @@ class LibraryRepository(private val db: LumiDatabase, private val sourceOf: susp
 
         val byUrl = old.associateBy { it.url }
         val firstTime = old.isEmpty()
-        val latest = found.distinctBy { it.url }.asReversed().mapIndexed { i, c ->
+        var latest = found.distinctBy { it.url }.asReversed().mapIndexed { i, c ->
             val before = byUrl[c.url]
             (before ?: Chapter(seriesId = seriesId, url = c.url, name = "", foundAt = now, fresh = !firstTime && series.inLibrary)).copy(
                 name = c.name.trim().ifEmpty { before?.name.orEmpty() },
@@ -76,14 +81,30 @@ class LibraryRepository(private val db: LumiDatabase, private val sourceOf: susp
         // Some sites change a chapter's address. The new one takes over what was read and where.
         val gone = old.filter { it.url !in urls }
         val goneByNumber = gone.filter { it.number >= 0 }.associateBy { it.number }
+        // Downloaded chapters stay when the source drops them. Reading them still works. They keep their place in the list.
+        val newNumbers = latest.filter { it.id == 0L }.mapTo(HashSet()) { it.number }
+        val orphans = gone.filter { it.download == DownloadState.Done && it.number !in newNumbers }
+        if (orphans.isNotEmpty()) {
+            val all = latest.toMutableList()
+            orphans.sortedBy { it.position }.forEach { o ->
+                val at = if (o.number >= 0) all.indexOfFirst { it.number > o.number } else o.position.coerceAtMost(all.size)
+                all.add(if (at < 0) all.size else at, o)
+            }
+            latest = all.mapIndexed { i, c -> c.copy(position = i) }
+        }
         val (known, new) = latest.partition { it.id != 0L }
         val moved = new.map { c -> goneByNumber[c.number]?.let { c.takeOver(it) } ?: c }
         chapterDao.update(known)
-        // Downloaded chapters stay when the source drops them. Reading them still works.
-        chapterDao.delete(gone.filter { it.download != DownloadState.Done }.map { it.id })
+        val kept = orphans.mapTo(HashSet()) { it.id }
+        chapterDao.delete(gone.filter { it.id !in kept }.map { it.id })
         val ids = chapterDao.insert(moved)
+        val added = moved.zip(ids) { c, id -> c.copy(id = id) }
+        for (c in added) {
+            val old = goneByNumber[c.number]?.takeIf { it.download == DownloadState.Done } ?: continue
+            if (c.id > 0 && moveDownload(old, c)) chapterDao.setDownload(c.id, DownloadState.Done, old.bytes)
+        }
         if (firstTime) return@withTransaction emptyList()
-        moved.zip(ids) { c, id -> c.copy(id = id) }.filter { it.id > 0 && it.fresh }
+        added.filter { it.id > 0 && it.fresh }
     }
 
     private fun Chapter.takeOver(old: Chapter) = copy(
@@ -112,7 +133,8 @@ class LibraryRepository(private val db: LumiDatabase, private val sourceOf: susp
         return {
             db.withTransaction {
                 if (series != null) seriesDao.update(series)
-                chapterDao.update(chapters)
+                // Only what the user did. Downloads may have moved on since.
+                chapters.forEach { chapterDao.setReading(it.id, it.read, it.fresh, it.page, it.pageOffset, it.progress, it.readAt) }
             }
         }
     }
@@ -182,6 +204,19 @@ fun List<Chapter>.nextUp(): Chapter? {
     val last = indexOfLast { it.read || it.started }
     val started = getOrNull(last)?.takeIf { it.started }
     return started ?: drop(last + 1).firstOrNull { !it.read } ?: firstOrNull { !it.read }
+}
+
+/** What's ready to read next in a series: the chapter that's halfway, if there is one, and the few after it. */
+class Ahead(val current: Chapter?, val next: List<Chapter>) {
+    val all: List<Chapter> get() = listOfNotNull(current) + next
+}
+
+/** [unread] are the unread chapters of one series in reading order, and [place] is where the user is. The same rule as [nextUp]. */
+fun ahead(unread: List<Chapter>, place: Int?, n: Int): Ahead {
+    val from = if (place == null) 0 else unread.indexOfFirst { it.position >= place }.coerceAtLeast(0)
+    val rest = unread.drop(from).distinctBy { if (it.number >= 0) it.number else it.id }
+    val current = rest.firstOrNull()?.takeIf { it.started }
+    return Ahead(current, (if (current != null) rest.drop(1) else rest).take(n))
 }
 
 /** The next chapter to read. Skips other versions of the same one. */

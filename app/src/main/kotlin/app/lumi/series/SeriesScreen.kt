@@ -121,7 +121,7 @@ fun SeriesScreen(seriesId: Long) {
     Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) {
         LazyColumn(Modifier.fillMaxSize(), scroll) {
             item {
-                Hero(s, s.inLibrary && list.isNotEmpty() && unread == 0, shell::back, if (s.inLibrary) ({ act.seriesMenu(s, unread) }) else null)
+                Hero(s, s.inLibrary && list.isNotEmpty() && unread == 0, shell::back, if (s.inLibrary) ({ act.seriesMenu(s, unread, list.filter { it.download == DownloadState.Done }.sumOf { it.bytes }) }) else null)
             }
             item {
                 Column(Modifier.padding(horizontal = LumiShape.margin)) {
@@ -160,7 +160,7 @@ fun SeriesScreen(seriesId: Long) {
             }
             item { ChaptersHead(list, model, s.inLibrary) }
             items(shown, key = { it.id }) { c ->
-                ChapterRow(c, { shell.open(Screen.Reader(c.id)) }, { act.chapterMenu(c, first = c.position == 0) })
+                ChapterRow(c, { shell.open(Screen.Reader(c.id)) }, { act.chapterMenu(c, first = c.position == 0, s.inLibrary) })
             }
             item { Box(Modifier.navigationBarsPadding().height(30.dp)) }
         }
