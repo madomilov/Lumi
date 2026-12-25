@@ -8,7 +8,7 @@ plugins {
 }
 
 // The one number to raise for a new version. For Android, 1.2.3 is 10203.
-val lumiVersion = providers.gradleProperty("lumiVersion").getOrElse("0.2.1")
+val lumiVersion = providers.gradleProperty("lumiVersion").getOrElse("0.3.0")
 
 android {
     namespace = "app.lumi"
