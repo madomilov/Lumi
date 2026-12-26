@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -240,7 +241,8 @@ private fun Strips(cards: List<SeriesCard>, q: Quad) {
             QuadShape(listOf(Offset(if (i > 0) 2 * LEAN else 0f, 0f), Offset(step + 2 * LEAN, 0f), Offset(step + 2 * LEAN - right, q.height), Offset(0f, q.height)))
         }
         val level = rising(card.soaked)
-        Box(Modifier.offset((i * step - LEAN).dp).size((step + 2 * LEAN).dp, q.height.dp).clip(cut)) {
+        // A single one is wider than its panel, and would be made to fit without this.
+        Box(Modifier.offset((i * step - LEAN).dp).wrapContentWidth(Alignment.Start, unbounded = true).size((step + 2 * LEAN).dp, q.height.dp).clip(cut)) {
             Soaked({ level.value }, Modifier.fillMaxSize()) { fill, drawn -> AnyArt(card.series, fill, drawn) }
         }
     }
