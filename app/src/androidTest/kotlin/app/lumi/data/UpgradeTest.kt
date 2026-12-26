@@ -30,7 +30,7 @@ class UpgradeTest {
             )
             old.execSQL("INSERT INTO searches (text, at) VALUES ('old', 1)")
         }
-        helper.runMigrationsAndValidate(NAME, 3, true).close()
+        helper.runMigrationsAndValidate(NAME, 4, true).close()
 
         val db = Room.databaseBuilder(here.targetContext, LumiDatabase::class.java, NAME).build()
         try {
@@ -39,6 +39,7 @@ class UpgradeTest {
                 assertEquals(listOf("Old Series", true, false, 6L), listOf(s.title, s.pinned, s.alerts, s.lastReadAt))
                 assertFalse(s.novel)
                 assertEquals(null, s.look)
+                assertEquals(Pace.Following, s.pace)
                 val chapters = db.chapters().of(7)
                 assertEquals(listOf(true, false, false), chapters.map { it.read })
                 assertEquals(12 to .5f, chapters[1].page to chapters[1].progress)
@@ -57,7 +58,7 @@ class UpgradeTest {
                     "VALUES (3, 99, '/n', 'Old Novel', 1, '{}', 1, 0, 1, 5, 6, 7, 0, 1, -1234, '/cover')",
             )
         }
-        helper.runMigrationsAndValidate(NAME, 3, true).close()
+        helper.runMigrationsAndValidate(NAME, 4, true).close()
 
         val db = Room.databaseBuilder(here.targetContext, LumiDatabase::class.java, NAME).build()
         try {
@@ -74,6 +75,29 @@ class UpgradeTest {
                 // Taking the novel away must not take away that it was read.
                 db.series().delete(3)
                 assertEquals(60, db.notes().all().single().seconds)
+            }
+        } finally {
+            db.close()
+            here.targetContext.deleteDatabase(NAME)
+        }
+    }
+
+    @Test fun aLibraryFromBeforeMarinatingStays() {
+        helper.createDatabase(NAME, 3).use { old ->
+            old.execSQL(
+                "INSERT INTO series (id, sourceId, url, title, status, memo, inLibrary, pinned, alerts, addedAt, lastReadAt, checkedAt, bannerCheckedAt, novel) " +
+                    "VALUES (3, 99, '/s', 'Old Series', 1, '{}', 1, 0, 1, 5, 6, 7, 0, 0)",
+            )
+            old.execSQL("INSERT INTO notes (id, seriesId, title, novel, chapter, number, at, seconds, finished) VALUES (1, 3, 'Old Series', 0, 'Chapter 1', 1, 1000, 60, 1)")
+        }
+        helper.runMigrationsAndValidate(NAME, 4, true).close()
+
+        val db = Room.databaseBuilder(here.targetContext, LumiDatabase::class.java, NAME).build()
+        try {
+            runBlocking {
+                val s = db.series().libraryOnce().single()
+                assertEquals(listOf(Pace.Following, 0, false, 0L, true), listOf(s.pace, s.goal, s.ready, s.droppedAt, s.onPage))
+                assertEquals(60 to 0f, db.notes().all().single().let { it.seconds to it.metres })
             }
         } finally {
             db.close()

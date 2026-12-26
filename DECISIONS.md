@@ -173,3 +173,25 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 **Reading notes**
 - **Lumi notes which chapter you read, when and for how long**, for a look back at the year later. Nothing shows them yet. They stay on the phone and in your backups.
 - **Only real reading counts:** at most three minutes for a spot where nothing moves, and nothing under five seconds. After half an hour away, the same chapter gets a new note.
+
+## Marinating and Dropped
+
+**Where they are**
+- **Two panels at the end of the library**, one for each, on the comics and on the novels side. They're only there when something is in them.
+- **Hold a cover** for "Let it marinate" and "Drop it". Both are also behind the three dots on a series' page, and both can be undone.
+
+**Marinating**
+- **You choose how many chapters to save up**, from four numbers above what's there already. Lumi says about how long that takes.
+- **The cover is black and white, and its colour rises from below** with every chapter, because colour always means there's something to read.
+- **Nothing is said and nothing new downloads** until there are enough. Then there's one alert, the series goes back to the page with "11 ready", and its next chapters download.
+- **It stays on the page until all of them are read.** After that it marinates again with the same number, until you stop it.
+- **A story that ends is ready at once**, however few chapters there are, because no more will come. Once it's read, it's an ordinary finished series.
+- **The one alert comes even if that series' own alerts are off**, because you asked for it by choosing a number. The main switch in Settings still counts.
+
+**Dropped**
+- **The panel falls off the page.** Its cover lies in the pile, pale and crooked. "Pick it up" brings it back.
+- **Lumi doesn't ask its source any more**, and deletes its downloads. What you read stays, and so does your place.
+- **It isn't used for suggestions**, and isn't suggested again either.
+
+**Reading notes**
+- **They now have how far you scrolled**, in metres on the phone's glass, up and down. Jumping with the slider doesn't count. Lumi also remembers when you dropped something. Both are for the look back at the year.

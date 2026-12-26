@@ -1,6 +1,7 @@
 package app.lumi.data
 
 import android.os.SystemClock
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index
@@ -32,6 +33,8 @@ data class ReadingNote(
     val seconds: Int,
     /** Whether the end was reached. */
     val finished: Boolean,
+    /** How far the page moved under the finger, up and down. 0 in notes from before Lumi measured it. */
+    @ColumnInfo(defaultValue = "0") val metres: Float = 0f,
 )
 
 @Dao
@@ -53,7 +56,7 @@ interface NoteDao {
 }
 
 /**
- * Measures how long each chapter is on screen while someone reads. Only the readers tell it anything, so marking chapters
+ * Measures how long each chapter is on screen while someone reads, and how far they scroll. Only the readers tell it anything, so marking chapters
  * as read never counts.
  */
 class ReadingNotes(
@@ -62,7 +65,7 @@ class ReadingNotes(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val date: () -> Long = System::currentTimeMillis,
 ) {
-    private class Open(val note: ReadingNote) { var time = 0L; var last = 0L; var finished = false; var id = 0L; var saved: ReadingNote? = null }
+    private class Open(val note: ReadingNote) { var time = 0L; var last = 0L; var way = 0f; var finished = false; var id = 0L; var saved: ReadingNote? = null }
 
     private val open = HashMap<Long, Open>()
     private var now: Open? = null
@@ -70,6 +73,9 @@ class ReadingNotes(
 
     /** Chapters whose end came before anyone looked which one is on screen. Very short ones do that. */
     private val ended = HashSet<Long>()
+
+    /** How far a chapter was scrolled before anyone looked which one is on screen. */
+    private val early = HashMap<Long, Float>()
 
     // One after the other, because the first save of a note gives it the number that the next ones need.
     private val line = Dispatchers.IO.limitedParallelism(1)
@@ -82,8 +88,15 @@ class ReadingNotes(
         if (now != null && now !== before) now?.let(::save)
         now = before ?: Open(ReadingNote(0, series.id, series.title, series.novel, chapter.name, chapter.number, date(), 0, false)).also { open[chapter.id] = it }
         if (ended.remove(chapter.id)) now!!.finished = true
+        early.remove(chapter.id)?.let { now!!.way += it }
         now!!.last = time
         since = time
+    }
+
+    /** [chapter] was scrolled a bit further, or back. */
+    fun moved(chapter: Chapter, metres: Float) {
+        val it = open[chapter.id]?.takeIf { clock() - it.last < SITTING }
+        if (it != null) it.way += metres else early.merge(chapter.id, metres, Float::plus)
     }
 
     /** The end of [chapter] was reached. */
@@ -100,6 +113,7 @@ class ReadingNotes(
         now?.let(::save)
         now = null
         ended.clear()
+        early.clear()
     }
 
     private fun count() {
@@ -111,7 +125,7 @@ class ReadingNotes(
     }
 
     private fun save(it: Open) {
-        val note = it.note.copy(seconds = (it.time / 1000).toInt(), finished = it.finished)
+        val note = it.note.copy(seconds = (it.time / 1000).toInt(), finished = it.finished, metres = it.way)
         if (note.seconds < LEAST) return
         scope.launch(line) {
             if (note == it.saved) return@launch

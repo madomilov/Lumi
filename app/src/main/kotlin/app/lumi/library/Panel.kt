@@ -83,7 +83,7 @@ private fun ArtText(text: String, size: Float, modifier: Modifier = Modifier, ma
     Txt(text, modifier, anek(size, 600, lineHeight = 1.25f).copy(shadow = onArt), Color.White, maxLines = maxLines)
 
 /** Puts a panel where it belongs in its row. It may be larger than the row, because its edges hang out. */
-private fun Modifier.at(q: Quad) = layout { content, limits ->
+internal fun Modifier.at(q: Quad) = layout { content, limits ->
     val size = content.measure(Constraints.fixed(q.width.dp.roundToPx(), q.height.dp.roundToPx()))
     layout(limits.constrainWidth(size.width), limits.constrainHeight(size.height)) { size.place(q.x.dp.roundToPx(), q.y.dp.roundToPx()) }
 }
@@ -99,12 +99,20 @@ fun Panel(spec: PanelSpec<SeriesCard>, next: Chapter?, onOpen: () -> Unit, onHol
     val (tl, tr, br, bl) = q.local
     val left = maxOf(tl.x, bl.x)
     val say = when {
+        s.ready -> "Done marinating, ${count(card.unread, "chapter")} to read"
         card.fresh > 0 -> count(card.fresh, "new chapter")
         card.unread > 0 -> "${card.unread} to read"
         else -> "Caught up"
     }
 
-    Framed(q, s, s.id, "${s.title}. $say", if (ink) Drawn.Ink else Drawn.Colour, hero, onOpen, onHold) {
+    val (leaving, gone) = leavingNow(s.id)
+    val sinks = leaving?.level
+    Framed(q, s.id, "${s.title}. $say", onOpen, onHold, Modifier.falling(leaving, gone), art = {
+        // On its way to the marinade the colour goes down to where it will rise from.
+        if (sinks != null) Soaked({ 1 - (1 - sinks) * gone() }, Modifier.fillMaxSize()) { fill, drawn -> SeriesArt(s, fill, drawn, q.wide) }
+        else SeriesArt(s, Modifier.fillMaxSize(), if (ink) Drawn.Ink else Drawn.Colour, q.wide)
+        Shade(if (hero) .82f else .66f)
+    }) {
         if (hero) {
             HeroWords(q, s.title, next?.heading.orEmpty()) {
                 if (next != null) {
@@ -114,7 +122,7 @@ fun Panel(spec: PanelSpec<SeriesCard>, next: Chapter?, onOpen: () -> Unit, onHol
             }
         } else {
             Words(q, s.title, if (ink) 24f else 32f) {
-                if (!ink && card.fresh == 0) ArtText("${card.unread} to read", 14f)
+                if (!ink && card.said == null) ArtText("${card.unread} to read", 14f)
                 if (!ink && s.pinned) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Pin, size = 15.dp, color = Color.White, on = true)
@@ -122,14 +130,14 @@ fun Panel(spec: PanelSpec<SeriesCard>, next: Chapter?, onOpen: () -> Unit, onHol
                     }
                 }
             }
-            if (card.fresh > 0) {
+            card.said?.takeIf { sinks == null }?.let { said ->
                 val top = maxOf(tl.y, tr.y)
                 val place = if (spec.bubbleLeft) {
                     Modifier.align(Alignment.TopStart).padding(start = (left + 10).dp, top = (top + 12).dp)
                 } else {
                     Modifier.align(Alignment.TopEnd).padding(end = (q.width - minOf(tr.x, br.x * .4f + tr.x * .6f) + 9).dp, top = (top + 10).dp)
                 }
-                SpeechBubble("${card.fresh} new", place.clearAndSetSemantics {}.widthIn(min = 74.dp))
+                SpeechBubble(said, place.clearAndSetSemantics {}.widthIn(min = 74.dp))
             }
         }
     }
@@ -142,7 +150,10 @@ fun IdeaPanel(spec: PanelSpec<Idea>, coverId: Long, onOpen: () -> Unit, onHold: 
     val q = spec.quad
     val hero = spec.kind == PanelKind.Hero
     val why = "Because you read ${spec.item.because}"
-    Framed(q, s, coverId, "${s.title}. Suggestion. $why", Drawn.Colour, hero, onOpen, onHold) {
+    Framed(q, coverId, "${s.title}. Suggestion. $why", onOpen, onHold, art = {
+        SeriesArt(s, Modifier.fillMaxSize(), Drawn.Colour, q.wide)
+        Shade(if (hero) .82f else .66f)
+    }) {
         if (hero) {
             // A caption, in the corner where comics put them.
             Box(
@@ -161,15 +172,29 @@ fun IdeaPanel(spec: PanelSpec<Idea>, coverId: Long, onOpen: () -> Unit, onHold: 
     }
 }
 
+/** A series on the Marinating page. Its colour rises with every chapter. */
+@Composable
+fun MarinatingPanel(card: SeriesCard, q: Quad, onOpen: () -> Unit, onHold: () -> Unit) {
+    val s = card.series
+    val level = rising(card.soaked)
+    val saved = "${card.unread} of ${s.goal} saved up"
+    Framed(q, s.id, "${s.title}. $saved", onOpen, onHold, art = { Soaked({ level.value }, Modifier.fillMaxSize(), .66f) { fill, drawn -> AnyArt(s, fill, drawn, q.wide) } }) {
+        Words(q, s.title, 32f) {
+            // In a box, because the edge of the colour may be right behind it.
+            Txt(saved, Modifier.background(Color.White).border(LumiShape.border, Ink).padding(start = 8.dp, end = 8.dp, top = 5.dp, bottom = 3.dp), anek(14.5f, 700, lineHeight = 1.2f), Ink, maxLines = 1)
+        }
+    }
+}
+
 /** The art of a panel, cut to its shape. Its cover moves to the page of the series with [coverId]. */
 @Composable
 private fun Framed(
-    q: Quad, s: Series, coverId: Long, say: String, drawn: Drawn, hero: Boolean, onOpen: () -> Unit, onHold: () -> Unit,
+    q: Quad, coverId: Long, say: String, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier, art: @Composable BoxScope.() -> Unit,
     words: @Composable BoxScope.() -> Unit,
 ) {
     val shape = remember(q) { QuadShape(q.local) }
     val line = Lumi.colors.line
-    Box(Modifier.at(q)) {
+    Box(Modifier.at(q).then(modifier)) {
         Box(
             Modifier.fillMaxSize().sharedCover(coverId)
                 .drawWithContent {
@@ -182,10 +207,8 @@ private fun Framed(
                     onClickLabel = "Open", onLongClickLabel = "Options", onLongClick = onHold, onClick = onOpen,
                 )
                 .semantics { contentDescription = say },
-        ) {
-            SeriesArt(s, Modifier.fillMaxSize(), drawn, q.wide)
-            Shade(if (hero) .82f else .66f)
-        }
+            content = art,
+        )
         words()
     }
 }

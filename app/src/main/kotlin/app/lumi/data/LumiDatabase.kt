@@ -14,11 +14,11 @@ import androidx.room.Upsert
 import app.lumi.novels.Books
 import kotlinx.coroutines.flow.Flow
 
-/** Version 2 brought novels, and version 3 the user's own looks and the reading notes. */
+/** Version 2 brought novels, version 3 the user's own looks and the reading notes, and version 4 marinating and dropped series. */
 @Database(
     entities = [Series::class, Chapter::class, PastSearch::class, ReadingNote::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 @TypeConverters(LookText::class)
 abstract class LumiDatabase : RoomDatabase() {
@@ -164,14 +164,17 @@ interface ChapterDao {
     """)
     fun watchUnread(): Flow<List<Chapter>>
 
+    @Query("SELECT COUNT(*) FROM chapters WHERE seriesId = :seriesId AND NOT read")
+    suspend fun unread(seriesId: Long): Int
+
     /** Queues everything of a series that isn't on the phone yet. */
     @Query("UPDATE chapters SET download = 'Queued' WHERE seriesId = :seriesId AND download = 'None'")
     suspend fun queueWhole(seriesId: Long)
 
-    /** Downloads that aren't needed any more: read ones of comics that aren't pinned, and what left the library. */
+    /** Downloads that aren't needed any more: read ones of comics that aren't pinned, and what was dropped or left the library. */
     @Query("""
         SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId
-        WHERE c.download = 'Done' AND (NOT s.inLibrary OR c.read AND NOT c.asked AND NOT s.pinned AND NOT s.novel)
+        WHERE c.download = 'Done' AND (NOT s.inLibrary OR s.pace = 'Dropped' OR c.read AND NOT c.asked AND NOT s.pinned AND NOT s.novel)
     """)
     suspend fun done(): List<Chapter>
 

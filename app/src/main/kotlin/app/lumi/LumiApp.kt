@@ -98,7 +98,7 @@ class AppParts(val app: Application) {
     val library = LibraryRepository(database, sources::get, pages::moveDownload, turns)
     val pictures = OwnPictures(app)
     val notes = ReadingNotes(database.notes(), scope)
-    val checker = UpdateChecker(database, library, sources, settings)
+    val checker = UpdateChecker(database, library, sources::get, settings)
     val alerts = Alerts(app)
     val downloads = Downloads(app, database, pages, sources, settings, scope)
     private val aniList = AniList(network.client)

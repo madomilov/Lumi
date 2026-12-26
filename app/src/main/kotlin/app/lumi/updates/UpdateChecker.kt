@@ -5,12 +5,12 @@ import androidx.datastore.core.DataStore
 import app.lumi.data.Chapter
 import app.lumi.data.LibraryRepository
 import app.lumi.data.LumiDatabase
+import app.lumi.data.Pace
 import app.lumi.data.Series
 import app.lumi.data.count
 import app.lumi.data.short
-import app.lumi.engine.SourceManager
 import app.lumi.novels.TextSource
-import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,13 +25,16 @@ import kotlinx.coroutines.sync.withLock
 class UpdateChecker(
     private val db: LumiDatabase,
     private val library: LibraryRepository,
-    private val sources: SourceManager,
+    private val sourceOf: suspend (Long) -> Source?,
     private val settings: DataStore<LumiSettings>,
 ) {
     class Found(val series: Series, val chapters: List<Chapter>)
 
-    /** [silent] are the names of sources that didn't answer. */
-    class Result(val found: List<Found>, val silent: Set<String>, val asked: Int)
+    /** A marinating series with enough chapters now, or whose story is over. */
+    class Ready(val series: Series, val unread: Int)
+
+    /** [silent] are the names of sources that didn't answer. New chapters of marinating series aren't in [found]. */
+    class Result(val found: List<Found>, val silent: Set<String>, val asked: Int, val ready: List<Ready> = emptyList())
 
     private val lock = Mutex()
     private val _running = MutableStateFlow(false)
@@ -41,11 +44,11 @@ class UpdateChecker(
     suspend fun check(): Result = lock.withLock {
         _running.value = true
         try {
-            val series = db.series().libraryOnce().filter { it.status != SManga.COMPLETED && it.status != SManga.CANCELLED && it.status != SManga.PUBLISHING_FINISHED }
+            val series = db.series().libraryOnce().filter { !it.ended && !it.dropped }
             coroutineScope {
                 val answers = series.groupBy { it.sourceId }.map { (id, some) -> async { ask(id, some) } }.awaitAll()
                 settings.updateData { it.copy(lastCheckAt = System.currentTimeMillis()) }
-                Result(answers.flatMap { it.found }, answers.flatMapTo(sortedSetOf()) { it.silent }, answers.sumOf { it.asked })
+                Result(answers.flatMap { it.found }, answers.flatMapTo(sortedSetOf()) { it.silent }, answers.sumOf { it.asked }, answers.flatMap { it.ready })
             }
         } finally {
             _running.value = false
@@ -53,13 +56,18 @@ class UpdateChecker(
     }
 
     private suspend fun ask(sourceId: Long, series: List<Series>): Result {
-        val source = sources.get(sourceId)?.takeIf { (it as? TextSource)?.onPhone != true } ?: return Result(emptyList(), emptySet(), 0)
+        val source = sourceOf(sourceId)?.takeIf { (it as? TextSource)?.onPhone != true } ?: return Result(emptyList(), emptySet(), 0)
         val found = mutableListOf<Found>()
+        val ready = mutableListOf<Ready>()
         var failures = 0
         for (s in series) {
             try {
                 val new = library.refresh(s.id, quiet = true)
-                if (new.isNotEmpty()) found += Found(s, new)
+                // Read again, because the user may have moved it while the source was answering.
+                val now = db.series().get(s.id)
+                if (now?.pace == Pace.Marinating) {
+                    if (now.ready && !s.ready) ready += Ready(now, db.chapters().unread(s.id))
+                } else if (new.isNotEmpty() && now?.dropped == false) found += Found(now, new)
                 failures = 0
             } catch (e: CancellationException) {
                 throw e
@@ -67,9 +75,9 @@ class UpdateChecker(
                 failures++
             }
             // The site is down or blocks us. Asking for the rest would only make it worse.
-            if (failures >= 3 || failures > 0 && series.size == failures) return Result(found, setOf(source.name), series.size)
+            if (failures >= 3 || failures > 0 && series.size == failures) return Result(found, setOf(source.name), series.size, ready)
         }
-        return Result(found, emptySet(), series.size)
+        return Result(found, emptySet(), series.size, ready)
     }
 }
 
@@ -77,12 +85,17 @@ class UpdateChecker(
 fun UpdateChecker.Result.words(): String {
     val missing = if (silent.isEmpty()) "" else " ${silent.joinToString(" and ")} didn't answer."
     val one = found.singleOrNull()
+    val done = when (ready.size) {
+        0 -> ""
+        1 -> "${ready.first().series.title} is ready, with ${count(ready.first().unread, "chapter")}."
+        else -> "${ready.size} series are done marinating."
+    }
     return when {
-        asked == 0 -> "Nothing to check. Finished series and sources that are off are left out."
+        asked == 0 -> "Nothing to check. Finished and dropped series are left out, and sources that are off."
         one != null && one.chapters.size == 1 -> "${one.series.title}: ${one.chapters.first().short} is out."
         one != null -> "${one.series.title}: ${one.chapters.size} new chapters."
         found.isNotEmpty() -> "${count(found.sumOf { it.chapters.size }, "new chapter")} in ${found.size} series."
-        silent.isNotEmpty() -> ""
+        silent.isNotEmpty() || ready.isNotEmpty() -> ""
         else -> "No new chapters."
-    }.plus(missing).trim()
+    }.let { listOf(done, it, missing) }.map(String::trim).filter { it.isNotEmpty() }.joinToString(" ")
 }

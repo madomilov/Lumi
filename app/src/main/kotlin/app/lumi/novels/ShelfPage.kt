@@ -71,6 +71,10 @@ import app.lumi.data.numberText
 import app.lumi.data.short
 import app.lumi.data.title
 import app.lumi.library.CheckNow
+import app.lumi.library.PlacePanels
+import app.lumi.library.falling
+import app.lumi.library.leavingNow
+import androidx.compose.ui.zIndex
 import app.lumi.library.LibraryModel
 import app.lumi.library.SeriesActions
 import app.lumi.lumi
@@ -112,8 +116,9 @@ private val roughShelf = Pencil(
 /** The Library's other half. */
 @OptIn(ExperimentalFoundationApi::class, FlowPreview::class)
 @Composable
-fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, half: Half) {
-    if (cards.isEmpty()) return EmptyShelf(half)
+fun ShelfPage(model: LibraryModel, all: List<SeriesCard>, half: Half) {
+    val (cards, away) = remember(all) { all.partition { it.series.onPage } }
+    if (cards.isEmpty()) return EmptyShelf(half, away)
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
     val act = remember(shell) { SeriesActions(parts, shell) }
@@ -222,7 +227,7 @@ fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, half: Half) {
                 }
             }
             items(sorted.chunked(3), key = { "row ${it.first().series.id}" }) { row ->
-                Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.zIndex(if (row.any { it.series.id == shell.leaving?.seriesId }) 1f else 0f).padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { card ->
                         SmallBook(card, Modifier.weight(1f), { shell.open(Screen.Series(card.series.id)) }) { act.novelMenu(card.series, held = true) }
                     }
@@ -240,6 +245,7 @@ fun ShelfPage(model: LibraryModel, cards: List<SeriesCard>, half: Half) {
                     CheckNow()
                 }
             }
+            if (away.isNotEmpty()) item(key = "places") { PlacePanels(away, width, novels = true, Modifier.padding(top = 16.dp)) }
         }
     }
 }
@@ -288,18 +294,19 @@ private fun SmallBook(card: SeriesCard, modifier: Modifier, onOpen: () -> Unit, 
         s.fromFiles || s.status == SManga.COMPLETED || s.status == SManga.PUBLISHING_FINISHED -> "Finished"
         else -> "Caught up"
     }
+    val (leaving, gone) = leavingNow(s.id)
     Column(
-        modifier.combinedClickable(
+        modifier.zIndex(if (leaving != null) 1f else 0f).falling(leaving, gone).combinedClickable(
             interactionSource = null, indication = null, role = Role.Button,
             onClickLabel = "Open", onLongClickLabel = "Options", onLongClick = onHold, onClick = onOpen,
-        ).semantics(mergeDescendants = true) { if (card.fresh > 0) contentDescription = "${card.fresh} new" },
+        ).semantics(mergeDescendants = true) { card.said?.let { contentDescription = it } },
     ) {
         Box {
             BookArt(
                 s, Modifier.fillMaxWidth().aspectRatio(2f / 3f).border(LumiShape.border, if (c.night) Color.Transparent else c.ink),
                 if (card.caughtUp) Drawn.Ink else Drawn.Colour,
             )
-            if (card.fresh > 0) SpeechBubble("${card.fresh} new", Modifier.align(Alignment.TopEnd).offset(5.dp, (-13).dp).clearAndSetSemantics {})
+            card.said?.let { SpeechBubble(it, Modifier.align(Alignment.TopEnd).offset(5.dp, (-13).dp).clearAndSetSemantics {}) }
         }
         Txt(s.title, Modifier.padding(top = 7.dp), anek(15f, 650, lineHeight = 1.2f), maxLines = 2)
         Txt(state, Modifier.padding(top = 1.dp), anek(14f, 450, lineHeight = 1.3f), c.ink2, maxLines = 1)
@@ -307,13 +314,14 @@ private fun SmallBook(card: SeriesCard, modifier: Modifier, onOpen: () -> Unit, 
 }
 
 @Composable
-private fun EmptyShelf(half: Half) {
+private fun EmptyShelf(half: Half, away: List<SeriesCard>) {
     val shell = LocalShell.current
     val sources by LocalContext.current.lumi.sources.entries.collectAsStateWithLifecycle()
     val addSource = rememberAddSource()
     val addBook = rememberAddBook()
     val some = (sources ?: return).any { it.on && it.source.isNovels }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = maxWidth.value
         val scroll = rememberScrollState()
         SideEffect { half.up = { scroll.value.toFloat() }; half.art = { false } }
         Column(Modifier.fillMaxSize().verticalScroll(scroll).clockRoom()) {
@@ -329,6 +337,7 @@ private fun EmptyShelf(half: Half) {
                 else SlantButton("Add a source", addSource, icon = Icons.Plus)
                 SlantButton("Add a book file", addBook, Modifier.padding(top = 8.dp), icon = Icons.Folder, kind = ButtonKind.Soft)
             }
+            PlacePanels(away, width, novels = true)
         }
     }
 }

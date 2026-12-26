@@ -57,6 +57,14 @@ fun List<Chapter>.daysBetween(): Int? {
     return gaps[gaps.size / 2].toInt().takeIf { it in 1..90 }
 }
 
+/** A number of days in words: "3 weeks". */
+fun time(days: Int): String = when {
+    days < 14 -> count(maxOf(1, days), "day")
+    days < 60 -> count(days / 7, "week")
+    days < 700 -> count((days / 30.4f).roundToInt(), "month")
+    else -> count((days / 365f).roundToInt(), "year")
+}
+
 /** "New chapter about every 7 days", or null when there's no telling. */
 fun List<Chapter>.rhythm(): String? = when (val n = daysBetween()) {
     null -> null

@@ -1,5 +1,6 @@
 package app.lumi.settings
 
+import app.lumi.data.Pace
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -100,8 +101,8 @@ fun SettingsScreen() {
                 try { context.startActivity(Alerts.settings(context)) } catch (e: ActivityNotFoundException) { shell.say("Look for Lumi's notifications in your phone's settings.") }
             }
         }
-        // Books from files never get new chapters.
-        val followed = library.filter { !it.series.fromFiles }
+        // Books from files never get new chapters, and the others stay quiet.
+        val followed = library.filter { !it.series.fromFiles && it.series.pace == Pace.Following }
         val bells = followed.count { it.series.alerts }
         SwitchRow(
             "Alert me about new chapters",

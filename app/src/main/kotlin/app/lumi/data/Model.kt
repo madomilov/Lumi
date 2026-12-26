@@ -1,5 +1,6 @@
 package app.lumi.data
 
+import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.serialization.Serializable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
@@ -52,7 +53,44 @@ data class Series(
     val spine: Int? = null,
     /** What the user changed about how it looks. It's apart from [coverUrl], because the source sends that again and again. */
     val look: OwnLook? = null,
-)
+    @ColumnInfo(defaultValue = "Following") val pace: Pace = Pace.Following,
+    /** How many unread chapters a marinating series waits for. */
+    @ColumnInfo(defaultValue = "0") val goal: Int = 0,
+    /** That many are there, so it's back on the library page until they're all read. */
+    @ColumnInfo(defaultValue = "0") val ready: Boolean = false,
+    /** When the user dropped it. 0 when they didn't. */
+    @ColumnInfo(defaultValue = "0") val droppedAt: Long = 0,
+) {
+    val dropped: Boolean get() = pace == Pace.Dropped
+    /** Chapters are piling up, and there aren't enough of them yet. */
+    val marinating: Boolean get() = pace == Pace.Marinating && !ready
+    /** On the library page itself, and not in one of the two places at its end. */
+    val onPage: Boolean get() = !dropped && !marinating
+    /** No more chapters will come. */
+    val ended: Boolean get() = status == SManga.COMPLETED || status == SManga.PUBLISHING_FINISHED || status == SManga.CANCELLED
+}
+
+/** How the user follows a series. */
+enum class Pace {
+    Following,
+    /** Its chapters pile up quietly, to be read in one go. */
+    Marinating,
+    /** They stopped reading it. */
+    Dropped,
+}
+
+/**
+ * Where a marinating series belongs, now that [unread] chapters aren't read: on the page once there are enough or the story
+ * is over, and back in the marinade when all of them are read.
+ */
+fun Series.settled(unread: Int): Series = when {
+    pace != Pace.Marinating -> this
+    // There's nothing more to wait for.
+    ended && unread == 0 -> copy(pace = Pace.Following, goal = 0, ready = false)
+    ready && unread == 0 -> copy(ready = false)
+    !ready && (unread >= goal || ended) -> copy(ready = true)
+    else -> this
+}
 
 @Serializable
 @Entity(
@@ -107,6 +145,15 @@ data class SeriesCard(
     val begun: Boolean,
 ) {
     val caughtUp: Boolean get() = unread == 0
+
+    /** Every chapter of a marinating series that's done counts as new. */
+    val news: Int get() = if (series.ready) unread else fresh
+
+    /** What's in its speech bubble, or null when it has none. */
+    val said: String? get() = if (news == 0) null else if (series.ready) "$news ready" else "$news new"
+
+    /** How much of the marinade is done, from 0 to 1. */
+    val soaked: Float get() = if (series.goal == 0) 1f else (unread / series.goal.toFloat()).coerceIn(0f, 1f)
 }
 
 @Serializable

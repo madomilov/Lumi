@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import kotlin.math.abs
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -87,6 +89,18 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
     LaunchedEffect(strip) { snapshotFlow { strip.now }.debounce(400).collect { save() } }
     // Not for every pixel, because this only has to know which chapter it is and that someone is there.
     LaunchedEffect(strip) { snapshotFlow { strip.now }.sample(2_000).collect { model.seen(it?.section) } }
+    val glass = LocalResources.current.displayMetrics.ydpi
+    LaunchedEffect(strip) {
+        var last = strip.now
+        snapshotFlow { strip.now }.collect { now ->
+            val before = last
+            last = now
+            // Jumping somewhere isn't scrolling, and neither is a page that turns out higher once it's loaded.
+            if (now == null || before?.section !== now.section || strip.dragging || !list.isScrollInProgress && !moving()) return@collect
+            val screens = abs(now.y - before.y) / strip.screen
+            if (screens < 1f) model.moved(now.section, screens * strip.view.height / glass * .0254f)
+        }
+    }
     LifecycleStartEffect(strip) {
         model.seen(strip.section)
         onStopOrDispose { save(); model.rest() }

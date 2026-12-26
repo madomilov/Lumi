@@ -203,7 +203,8 @@ private fun Seam(at: () -> Float) {
 }
 
 @Composable
-private fun Page(model: LibraryModel, cards: List<SeriesCard>, half: Half) {
+private fun Page(model: LibraryModel, all: List<SeriesCard>, half: Half) {
+    val (cards, away) = remember(all) { all.partition { it.series.onPage } }
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
     val act = remember(shell) { SeriesActions(parts, shell) }
@@ -213,7 +214,7 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>, half: Half) {
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val width = maxWidth.value
         val height = maxHeight.value
-        val page = remember(cards, width, height) { layOutLibrary(cards, width, height, { it.unread }, { it.fresh }, { it.begun }) }
+        val page = remember(cards, width, height) { layOutLibrary(cards, width, height, { it.unread }, { it.news }, { it.begun }) }
         val hero = page.lit.firstOrNull()?.panels?.first()?.item
         LaunchedEffect(hero?.series?.id) { model.comicInFront.show(hero?.series?.id) }
         // Everything is read, so suggestions get the space at the top.
@@ -232,7 +233,8 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>, half: Half) {
         }
 
         @Composable
-        fun RowOf(row: PageRow<SeriesCard>) = Box(Modifier.fillMaxWidth().height(row.height.dp)) {
+        // A panel that falls off the page does that in front of the others.
+        fun RowOf(row: PageRow<SeriesCard>) = Box(Modifier.zIndex(if (row.panels.any { it.item.series.id == shell.leaving?.seriesId }) 1f else 0f).fillMaxWidth().height(row.height.dp)) {
             row.panels.forEach { p ->
                 val s = p.item.series
                 Panel(
@@ -275,6 +277,7 @@ private fun Page(model: LibraryModel, cards: List<SeriesCard>, half: Half) {
             }
             item(key = "caught up") { CaughtUpHead(page.ink.isNotEmpty(), if (hero == null) ideas.overhang else page.overhang) }
             items(page.ink, key = { "ink ${it.panels.first().item.series.id}" }) { RowOf(it) }
+            if (away.isNotEmpty()) item(key = "places") { PlacePanels(away, width, novels = false, Modifier.padding(top = if (page.ink.isEmpty()) 0.dp else 26.dp)) }
         }
         SideEffect {
             half.up = { list.up() }

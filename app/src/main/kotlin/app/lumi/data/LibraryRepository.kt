@@ -123,7 +123,10 @@ class LibraryRepository(
     }
 
     /** [complete] is false when the details of the series are still to come. */
-    private suspend fun merge(seriesId: Long, details: SManga, found: List<SChapter>, complete: Boolean = true): List<Chapter> = db.withTransaction {
+    private suspend fun merge(seriesId: Long, details: SManga, found: List<SChapter>, complete: Boolean = true): List<Chapter> =
+        db.withTransaction { join(seriesId, details, found, complete).also { settle(seriesId) } }
+
+    private suspend fun join(seriesId: Long, details: SManga, found: List<SChapter>, complete: Boolean): List<Chapter> = db.withTransaction {
         // Read again inside the transaction: the user may have read something while the source was answering.
         val series = seriesDao.get(seriesId) ?: return@withTransaction emptyList()
         val now = System.currentTimeMillis()
@@ -175,6 +178,13 @@ class LibraryRepository(
         added.filter { it.id > 0 && it.fresh }
     }
 
+    /** Moves a marinating series to where it belongs, after its chapters changed. */
+    private suspend fun settle(seriesId: Long) {
+        val series = seriesDao.get(seriesId)?.takeIf { it.pace == Pace.Marinating } ?: return
+        val now = series.settled(chapterDao.unread(seriesId))
+        if (now != series) seriesDao.update(now)
+    }
+
     private fun Chapter.takeOver(old: Chapter) = copy(
         read = old.read, fresh = old.fresh, page = old.page, pageOffset = old.pageOffset,
         progress = old.progress, readAt = old.readAt, foundAt = old.foundAt,
@@ -188,7 +198,7 @@ class LibraryRepository(
     suspend fun add(seriesId: Long, startAt: Chapter? = null, caughtUp: Boolean = false) = db.withTransaction {
         val series = seriesDao.get(seriesId) ?: return@withTransaction
         val now = System.currentTimeMillis()
-        seriesDao.update(series.copy(inLibrary = true, addedAt = now, lastReadAt = maxOf(series.lastReadAt, now)))
+        seriesDao.update(series.copy(inLibrary = true, addedAt = now, lastReadAt = maxOf(series.lastReadAt, now), pace = Pace.Following, goal = 0, ready = false, droppedAt = 0))
         if (startAt != null || caughtUp) {
             markRead(chapterDao.of(seriesId).filter { !it.read && (caughtUp || it.position < startAt!!.position) })
         }
@@ -232,7 +242,26 @@ class LibraryRepository(
     /** Takes it out of the library. What was read stays saved, so adding it again picks up where it was. */
     suspend fun remove(seriesId: Long) = db.withTransaction {
         val series = seriesDao.get(seriesId) ?: return@withTransaction
-        seriesDao.update(series.copy(inLibrary = false, pinned = false, addedAt = 0))
+        seriesDao.update(series.copy(inLibrary = false, pinned = false, addedAt = 0, pace = Pace.Following, goal = 0, ready = false))
+    }
+
+    /** Lets its chapters pile up until [goal] of them aren't read. */
+    suspend fun marinate(seriesId: Long, goal: Int) = db.withTransaction {
+        val series = seriesDao.get(seriesId) ?: return@withTransaction
+        seriesDao.update(series.copy(pace = Pace.Marinating, goal = goal, ready = false, droppedAt = 0))
+        settle(seriesId)
+    }
+
+    /** The user stopped reading it. What was read stays, and where. */
+    suspend fun drop(seriesId: Long) = db.withTransaction {
+        val series = seriesDao.get(seriesId) ?: return@withTransaction
+        seriesDao.update(series.copy(pace = Pace.Dropped, goal = 0, ready = false, droppedAt = System.currentTimeMillis()))
+    }
+
+    /** Puts a dropped or marinating series back on the page. */
+    suspend fun follow(seriesId: Long) = db.withTransaction {
+        val series = seriesDao.get(seriesId) ?: return@withTransaction
+        seriesDao.update(series.copy(pace = Pace.Following, goal = 0, ready = false, droppedAt = 0))
     }
 
     suspend fun setPinned(id: Long, on: Boolean) = seriesDao.setPinned(id, on)
@@ -256,13 +285,16 @@ class LibraryRepository(
         val numbers = some.mapNotNullTo(HashSet()) { c -> c.number.takeIf { it >= 0 } }
         chapterDao.of(series).filter { it.id in ids || it.number in numbers }.map { it.id }
             .chunked(SQL_LIMIT).forEach { chapterDao.markRead(it) }
+        settle(series)
     }
 
     /** Moves a series to the front, because it was just opened. */
     suspend fun touch(seriesId: Long) = seriesDao.setLastRead(seriesId, System.currentTimeMillis())
 
-    suspend fun markUnread(chapters: List<Chapter>) =
+    suspend fun markUnread(chapters: List<Chapter>) {
         chapters.chunked(SQL_LIMIT).forEach { part -> chapterDao.markUnread(part.map { it.id }) }
+        chapters.map { it.seriesId }.distinct().forEach { settle(it) }
+    }
 
     private companion object {
         /** SQLite on Android 10 takes at most 999 values in one statement. */

@@ -92,7 +92,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import app.lumi.library.DroppedScreen
+import app.lumi.library.Leaving
 import app.lumi.library.LibraryScreen
+import app.lumi.library.MarinatingScreen
 import app.lumi.reader.ReaderScreen
 import app.lumi.search.SearchScreen
 import app.lumi.series.SeriesScreen
@@ -127,6 +130,10 @@ sealed interface Screen {
     /** The settings that a source brings itself. */
     @Serializable data class SourceSettings(val sourceId: Long) : Screen
     @Serializable data class Reader(val chapterId: Long) : Screen
+    /** The comics or [novels] whose chapters are piling up. */
+    @Serializable data class Marinating(val novels: Boolean) : Screen
+    /** The comics or [novels] that the user stopped reading. */
+    @Serializable data class Dropped(val novels: Boolean) : Screen
 }
 
 /** What any screen can ask of the app around it. Get it with [LocalShell]. */
@@ -145,6 +152,9 @@ class Shell(private val nav: NavHostController?) {
 
     /** A novel that the shelf should open for changing how it looks. */
     var dress by mutableStateOf<Long?>(null)
+
+    /** The series that's moving from the library page to Marinating or Dropped right now. */
+    var leaving by mutableStateOf<Leaving?>(null)
 
     /** The screen that has art behind the status bar now, if any. The clock and battery are white then. */
     var artOnTop by mutableStateOf<Any?>(null)
@@ -324,6 +334,8 @@ fun LumiRoot(goTo: MutableStateFlow<Screen?> = MutableStateFlow(null), nav: NavH
                         composable<Screen.Sources> { Place { AboveTabs { Page { SourcesScreen() } } } }
                         composable<Screen.Downloads> { Place { AboveTabs { Page { DownloadsScreen() } } } }
                         composable<Screen.Settings> { Place { Page { SettingsScreen() } } }
+                        composable<Screen.Marinating> { Place { Page { MarinatingScreen(it.toRoute<Screen.Marinating>().novels) } } }
+                        composable<Screen.Dropped> { Place { Page { DroppedScreen(it.toRoute<Screen.Dropped>().novels) } } }
                         composable<Screen.Pick> { Place { Page { PickScreen(it.toRoute<Screen.Pick>().link) } } }
                         composable<Screen.SourceSettings> { Place { Page { SourceSettingsScreen(it.toRoute<Screen.SourceSettings>().sourceId) } } }
                         composable<Screen.Site> { Place { SiteScreen(it.toRoute<Screen.Site>().sourceId) } }

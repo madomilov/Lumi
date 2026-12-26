@@ -1,5 +1,8 @@
 package app.lumi.novels
 
+import androidx.compose.ui.zIndex
+import app.lumi.library.leavingNow
+import app.lumi.library.falling
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -88,7 +91,7 @@ fun List<SeriesCard>.onShelf(): List<SeriesCard> {
     val recent = sortedByDescending { it.series.lastReadAt }
     val open = recent.filter { !it.caughtUp }
     val front = open.firstOrNull { it.begun } ?: open.firstOrNull()
-    val rest = (open - setOfNotNull(front)).sortedByDescending { it.fresh > 0 }
+    val rest = (open - setOfNotNull(front)).sortedByDescending { it.news > 0 }
     return listOfNotNull(front) + rest + recent.filter { it.caughtUp }
 }
 
@@ -178,9 +181,10 @@ internal fun Shelf(
                 cards.forEachIndexed { i, card ->
                     key(card.series.id) {
                         val near = abs(i - front) <= NEAR
-                        val say = if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read"
+                        val say = if (card.series.ready) "Done marinating, ${count(card.unread, "chapter")} to read" else if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read"
+                        val (leaving, gone) = leavingNow(card.series.id)
                         Box(
-                            Modifier.semantics { contentDescription = "${card.series.title}. $say"; selected = i == front }
+                            Modifier.zIndex(if (leaving != null) 1f else 0f).falling(leaving, gone).semantics { contentDescription = "${card.series.title}. $say"; selected = i == front }
                                 .combinedClickable(
                                     interactionSource = null, indication = null, role = Role.Button,
                                     onClickLabel = if (i == front) "Open" else "Take it off the shelf",
@@ -193,8 +197,8 @@ internal fun Shelf(
             { Slot(onAdd) },
             {
                 cards.forEachIndexed { i, card ->
-                    if (card.fresh > 0) key(card.series.id) {
-                        SpeechBubble(if (i == front) "${card.fresh} new" else "${card.fresh}", Modifier.clearAndSetSemantics {}.graphicsLayer { if (i == front) alpha = 1 - shut() }.widthIn(min = if (i == front) 74.dp else 40.dp))
+                    if (card.news > 0) key(card.series.id) {
+                        SpeechBubble(if (i == front) card.said!! else "${card.news}", Modifier.clearAndSetSemantics {}.graphicsLayer { if (i == front) alpha = 1 - shut() }.widthIn(min = if (i == front) 74.dp else 40.dp))
                     }
                 }
             },
@@ -213,7 +217,7 @@ internal fun Shelf(
         layout(limits.maxWidth, tall) {
             drawn.forEachIndexed { i, b -> b.place((places.lefts[i] + (places.widths[i] - wide[i]) / 2).dp.roundToPx(), tall - b.height) }
             add.place(places.slot.dp.roundToPx(), tall - add.height)
-            cards.indices.filter { cards[it].fresh > 0 }.forEachIndexed { k, i ->
+            cards.indices.filter { cards[it].news > 0 }.forEachIndexed { k, i ->
                 val open = places.open[i]
                 val w = places.widths[i]
                 val x = places.lefts[i] + w / 2 + open * (w / 2 - 54)

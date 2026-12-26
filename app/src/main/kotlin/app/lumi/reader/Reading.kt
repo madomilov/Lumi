@@ -244,6 +244,9 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
         if (section != null && section.ready && section.startAt == null) parts.notes.seen(s, section.chapter)
     }
 
+    /** For the same notes: the chapter moved by this much, on this phone's glass. */
+    fun moved(section: S, metres: Float) = parts.notes.moved(section.chapter, metres)
+
     /** Nobody is reading any more. */
     fun rest() = parts.notes.rest()
 

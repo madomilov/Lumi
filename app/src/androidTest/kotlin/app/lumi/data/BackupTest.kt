@@ -51,10 +51,10 @@ class BackupTest {
 
     @Test fun ownLooksAndNotesComeBack() = runBlocking {
         val look = OwnLook(cover = CoverKind.Own, picture = "cover.jpg", x = .2f, spine = SpineKind.Own, spinePicture = "spine.jpg", spineZoom = 2f, named = false)
-        val note = ReadingNote(1, 7, "A Book", true, "Chapter 1", 1f, 1_000, 60, true)
+        val note = ReadingNote(1, 7, "A Book", true, "Chapter 1", 1f, 1_000, 60, true, 1.5f)
         val picture = ByteArray(5_000) { it.toByte() }
         for (name in look.pictures) pictures.file(name).apply { parentFile!!.mkdirs() }.writeBytes(picture)
-        db.series().insertAll(listOf(Series(id = 7, sourceId = 99, url = "/b", title = "A Book", inLibrary = true, novel = true, look = look)))
+        db.series().insertAll(listOf(Series(id = 7, sourceId = 99, url = "/b", title = "A Book", inLibrary = true, novel = true, look = look, pace = Pace.Dropped, droppedAt = 5)))
         db.notes().insertAll(listOf(note))
         val saved = ByteArrayOutputStream().also { backups.write(it) }.toByteArray()
 
@@ -64,6 +64,7 @@ class BackupTest {
 
         val undo = backups.restore(saved.inputStream())
         assertEquals(look, db.series().known().single().look)
+        assertEquals(Pace.Dropped to 5L, db.series().known().single().let { it.pace to it.droppedAt })
         assertEquals(listOf(note), db.notes().all())
         for (name in look.pictures) assertArrayEquals(picture, pictures.file(name).readBytes())
 

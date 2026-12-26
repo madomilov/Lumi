@@ -1,5 +1,6 @@
 package app.lumi.library
 
+import android.animation.ValueAnimator
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -9,9 +10,11 @@ import androidx.compose.ui.unit.dp
 import app.lumi.AppParts
 import app.lumi.data.Chapter
 import app.lumi.data.DownloadState
+import app.lumi.data.Pace
 import app.lumi.data.Series
 import app.lumi.data.SeriesCard
 import app.lumi.data.count
+import app.lumi.data.daysBetween
 import app.lumi.data.megabytes
 import app.lumi.data.nextUp
 import app.lumi.data.numberText
@@ -27,6 +30,7 @@ import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -74,6 +78,87 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
 
     fun mark(c: Chapter, read: Boolean) = run { if (read) library.markRead(listOf(c)) else library.markUnread(listOf(c)) }
 
+    fun drop(s: Series, onPage: Boolean = false) = leave(s, null, onPage, "Dropped ${s.title}. Your place stays.") { library.drop(s.id) }
+
+    /** Puts it back on the page. */
+    fun follow(s: Series) = run {
+        val undo = library.remember(s.id)
+        library.follow(s.id)
+        val next = library.chaptersOnce(s.id).nextUp()
+        val words = when {
+            s.dropped -> "Picked up ${s.title}${if (next == null) "" else ", at ${next.short}"}."
+            s.ready -> "New chapters of ${s.title} show up one by one again."
+            else -> "${s.title} is back on your page."
+        }
+        shell.say(words, "Undo") { run { undo() } }
+    }
+
+    /** Asks how many chapters to save up, and starts. */
+    private fun marinate(s: Series, all: List<Chapter>, onPage: Boolean) {
+        val unread = all.count { !it.read }
+        shell.showSheet {
+            MarinateSheet(s, unread, all.daysBetween()) { goal ->
+                parts.scope.launch {
+                    val tells = parts.alerts.allowed && parts.settings.data.first().alerts
+                    val words = if (tells) "Lumi tells you at $goal chapters." else "It's back on your page at $goal chapters."
+                    val begins = s.pace != Pace.Marinating
+                    leave(s, unread / goal.toFloat(), onPage && begins, if (begins) "Marinating. $words" else words) { library.marinate(s.id, goal) }
+                }
+            }
+        }
+    }
+
+    /** From the library page to one of its two places. [onPage] shows how it goes there, with [level] as in [Leaving]. */
+    private fun leave(s: Series, level: Float?, onPage: Boolean, done: String, change: suspend () -> Unit) = run {
+        val undo = library.remember(s.id)
+        // A book has no colour to sink on its spine.
+        val leaving = Leaving(s.id, level).takeIf { onPage && ValueAnimator.areAnimatorsEnabled() && (level == null || !s.novel) }
+        if (leaving != null) {
+            // Not behind the sheet.
+            delay(200)
+            shell.leaving = leaving
+            delay(leaving.time.toLong())
+        }
+        change()
+        shell.say(done, "Undo") { run { undo() } }
+        // Not before the page is drawn without it.
+        if (leaving != null) { delay(600); if (shell.leaving === leaving) shell.leaving = null }
+    }
+
+    /** What the menus say about both places. */
+    @Composable
+    private fun PlaceRows(s: Series, all: List<Chapter>, onPage: Boolean = false) {
+        when (s.pace) {
+            // Files get no new chapters, and neither does a story that's over.
+            Pace.Following -> if (!s.ended && !s.fromFiles) Row2("Let it marinate", "Save up chapters, then read them in one go", icon = Icons.Jar, onClick = { marinate(s, all, onPage) })
+            Pace.Marinating -> {
+                Row2("Change the number", "Now it's ${count(s.goal, "chapter")}", icon = Icons.Number, onClick = { marinate(s, all, onPage) })
+                Row2("Stop marinating", if (s.ready) "New chapters show up one by one again" else "Back on your page", icon = Icons.Up, onClick = { follow(s) })
+            }
+            Pace.Dropped -> Row2("Pick it up", "Back on your page${all.nextUp()?.let { ", at ${it.short}" }.orEmpty()}", icon = Icons.Up, onClick = { follow(s) })
+        }
+        if (!s.dropped) Row2("Drop it", if (s.fromFiles) "Your place stays" else "No alerts or downloads. Your place stays", icon = Icons.Drop, onClick = { drop(s, onPage) })
+    }
+
+    /** Held a series on the Marinating or the Dropped page. */
+    fun placeMenu(card: SeriesCard) {
+        val s = card.series
+        parts.scope.launch {
+            val all = library.chaptersOnce(s.id)
+            val next = all.nextUp()
+            shell.showSheet {
+                SheetTitle(s.title)
+                if (next != null && !s.dropped) Row2("${if (next.started) "Continue" else "Read"} ${next.short}", null, icon = Icons.Play, onClick = { shell.open(Screen.Reader(next.id)) })
+                PlaceRows(s, all)
+                RemoveRow(s)
+            }
+        }
+    }
+
+    @Composable
+    private fun RemoveRow(s: Series) =
+        Row2("Remove from library", if (s.fromFiles) "Deletes Lumi's copy. Your own files stay" else "Also deletes its downloads", icon = Icons.Trash, onClick = { remove(s) })
+
     private fun undoable(seriesId: Long, done: String, change: suspend () -> Unit) = run {
         val undo = library.remember(seriesId)
         change()
@@ -89,14 +174,16 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
     fun panelMenu(card: SeriesCard, panel: Quad) {
         val s = card.series
         parts.scope.launch {
-            val next = library.chaptersOnce(s.id).nextUp()
+            val all = library.chaptersOnce(s.id)
+            val next = all.nextUp()
             shell.showSheet {
                 SheetTitle(s.title)
                 if (next != null) Row2("${if (next.started) "Continue" else "Read"} ${next.short}", null, icon = Icons.Play, onClick = { shell.open(Screen.Reader(next.id)) })
                 Row2("Change the picture", "Move it, or use your own", icon = Icons.Library, onClick = { shell.moveCover(parts, s, panel) })
                 PinRow(s)
+                PlaceRows(s, all, onPage = true)
                 if (card.unread > 0) Row2("Mark every chapter as read", null, icon = Icons.Check, onClick = { markAll(s, true) })
-                Row2("Remove from library", "Also deletes its downloads", icon = Icons.Trash, onClick = { remove(s) })
+                RemoveRow(s)
             }
         }
     }
@@ -112,18 +199,20 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
             shell.showSheet {
                 SheetTitle(s.title)
                 if (held && next != null) Row2("${if (next.started) "Continue" else "Read"} ${next.short}", null, icon = Icons.Play, onClick = { shell.open(Screen.Reader(next.id)) })
-                if (s.inLibrary) Row2("Change how it looks", "Its cover and its spine", icon = Icons.Library, onClick = { dress(s) })
+                // The shelf is where that happens, so it has to stand there.
+                if (s.inLibrary && s.onPage) Row2("Change how it looks", "Its cover and its spine", icon = Icons.Library, onClick = { dress(s) })
+                PlaceRows(s, all, onPage = held)
                 if (unread > 0) Row2("Mark every chapter as read", "$unread to read", icon = Icons.Check, onClick = { markAll(s, true) })
                 else if (all.isNotEmpty()) Row2("Mark every chapter as unread", null, icon = Icons.Refresh, onClick = { markAll(s, false) })
-                if (!s.fromFiles) {
+                if (!s.fromFiles && !s.dropped) {
                     if (s.pinned) Row2("Stop keeping every chapter", "${here.size} of ${all.size} on this phone", icon = Icons.Download, onClick = { keepWhole(s, false, ahead) })
                     else if (here.size < all.size) Row2(
                         "Download every chapter", "About ${(all.size * MB_PER_CHAPTER).roundToInt().coerceAtLeast(1)}\u00A0MB. ${count(here.size, "chapter")} on this phone",
                         icon = Icons.Download, onClick = { keepWhole(s, true, ahead) },
                     )
-                    if (here.isNotEmpty()) Row2("Delete its downloads", "The next $ahead will download again", icon = Icons.Trash, onClick = { deleteAll(s) })
+                    if (here.isNotEmpty()) Row2("Delete its downloads", if (s.marinating) "They load again once it's ready" else "The next $ahead will download again", icon = Icons.Trash, onClick = { deleteAll(s) })
                 }
-                Row2("Remove from library", if (s.fromFiles) "Deletes Lumi's copy. Your own files stay" else "Also deletes its downloads", icon = Icons.Trash, onClick = { remove(s) })
+                RemoveRow(s)
             }
         }
     }
@@ -156,15 +245,18 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
     }
 
     /** The three dots on a series page. */
-    fun seriesMenu(s: Series, unread: Int, bytes: Long) = shell.showSheet {
+    fun seriesMenu(s: Series, all: List<Chapter>) = shell.showSheet {
+        val unread = all.count { !it.read }
+        val bytes = all.filter { it.download == DownloadState.Done }.sumOf { it.bytes }
         SheetTitle(s.title)
+        PlaceRows(s, all)
         if (unread > 0) {
             Row2("Mark every chapter as read", "$unread to read", icon = Icons.Check, onClick = { markAll(s, true) })
         } else {
             Row2("Mark every chapter as unread", null, icon = Icons.Refresh, onClick = { markAll(s, false) })
         }
-        Row2("Downloads", if (bytes == 0L) "Nothing on this phone" else "${megabytes(bytes)} on this phone", icon = Icons.Download, onClick = { downloadsMenu(s) })
-        Row2("Remove from library", "Also deletes its downloads", icon = Icons.Trash, onClick = { remove(s) })
+        if (!s.dropped) Row2("Downloads", if (bytes == 0L) "Nothing on this phone" else "${megabytes(bytes)} on this phone", icon = Icons.Download, onClick = { downloadsMenu(s) })
+        RemoveRow(s)
     }
 
     /** The three dots beside a series on the Downloads page. */
@@ -178,7 +270,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
             Txt(if (here.isEmpty()) "Nothing on this phone yet." else "${count(here.size, "chapter")} on this phone, ${megabytes(here.sumOf { it.bytes })}.", Modifier.padding(horizontal = LumiShape.margin).padding(bottom = 8.dp), color = Lumi.colors.ink2)
             if (failed > 0) Row2("Try again now", "${count(failed, "chapter")} didn't load", icon = Icons.Refresh, onClick = { retry(s) })
             if (!s.novel) PinRow(s)
-            if (here.isNotEmpty()) Row2("Delete its downloads", "The next ${if (s.novel) 50 else 5} will download again", icon = Icons.Trash, onClick = { deleteAll(s) })
+            if (here.isNotEmpty()) Row2("Delete its downloads", if (s.marinating) "They load again once it's ready" else "The next ${if (s.novel) 50 else 5} will download again", icon = Icons.Trash, onClick = { deleteAll(s) })
         }
     }
 

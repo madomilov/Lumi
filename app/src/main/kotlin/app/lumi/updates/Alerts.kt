@@ -51,6 +51,10 @@ fun alertFor(series: Series, chapters: List<Chapter>, unread: Int): Alert {
     return Alert(series, text, if (unread <= chapters.size) Screen.Reader(some.first().id) else Screen.Series(series.id))
 }
 
+/** The one alert a marinating series gives. */
+fun readyAlert(series: Series, unread: Int) =
+    Alert(series, "${if (series.ended) "The story is over" else "Done marinating"}. ${count(unread, "chapter")} to read in one go", Screen.Series(series.id))
+
 /** Notifications about new chapters. */
 class Alerts(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)

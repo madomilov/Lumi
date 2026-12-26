@@ -36,11 +36,12 @@ class DownloadsModel(private val parts: AppParts) : ViewModel() {
         combine(connection(parts.app), parts.downloads.problems, ::Pair), parts.sources.entries.filterNotNull(),
     ) { library, shelf, settings, (net, problems), sources ->
         val on = sources.filter { it.on }.mapTo(HashSet()) { it.source.id }
-        val rows = library.filter { it.series.novel == settings.novels }.map { card ->
+        // Of a marinating series only what's still here, and of a dropped one nothing.
+        val rows = library.filter { it.series.novel == settings.novels && (it.series.onPage || it.series.marinating && it.series.id in shelf.phone) }.map { card ->
             val s = card.series
-            val next = ahead(shelf.unread[s.id].orEmpty(), shelf.places[s.id], settings.aheadOf(s)).next
+            val next = ahead(shelf.unread[s.id].orEmpty(), shelf.places[s.id], settings.aheadOf(s)).next.takeIf { some -> s.onPage || some.any { it.download == DownloadState.Done } }.orEmpty()
             val here = shelf.phone[s.id]
-            DownloadRow(s, next, line(next, s.sourceId in on, settings, net, problems[s.id], settings.aheadOf(s)), here?.count ?: 0, here?.bytes ?: 0)
+            DownloadRow(s, next, if (s.marinating) "Marinating, so nothing new loads" else line(next, s.sourceId in on, settings, net, problems[s.id], settings.aheadOf(s)), here?.count ?: 0, here?.bytes ?: 0)
         }
         DownloadsState(
             settings.novels, if (settings.novels) settings.keepAheadNovels else settings.keepAhead, rows, rows.sumOf { it.bytes },

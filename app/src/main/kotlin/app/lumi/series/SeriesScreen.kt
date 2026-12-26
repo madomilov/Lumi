@@ -1,5 +1,8 @@
 package app.lumi.series
 
+import app.lumi.library.rising
+import app.lumi.library.Soaked
+import app.lumi.data.Pace
 import app.lumi.data.CoverKind
 import app.lumi.novels.coverCloth
 import app.lumi.ui.components.ownCover
@@ -145,7 +148,7 @@ fun SeriesScreen(seriesId: Long) {
     Box(Modifier.fillMaxSize().background(Lumi.colors.paper)) {
         LazyColumn(Modifier.fillMaxSize(), scroll) {
             item {
-                Hero(s, s.inLibrary && list.isNotEmpty() && unread == 0, shell::back, if (s.inLibrary && s.novel) ({ act.novelMenu(s) }) else if (s.inLibrary) ({ act.seriesMenu(s, unread, list.filter { it.download == DownloadState.Done }.sumOf { it.bytes }) }) else null)
+                Hero(s, s.inLibrary && (list.isNotEmpty() && unread == 0 || s.dropped), if (s.goal > 0) unread / s.goal.toFloat() else 1f, shell::back, if (s.inLibrary && s.novel) ({ act.novelMenu(s) }) else if (s.inLibrary) ({ act.seriesMenu(s, list) }) else null)
             }
             item {
                 Column(Modifier.padding(horizontal = LumiShape.margin)) {
@@ -157,6 +160,8 @@ fun SeriesScreen(seriesId: Long) {
                         val open = model.asksPerson
                         Notice(it, Modifier.padding(bottom = 16.dp), if (open) "Open it" else "Try again") { if (open) shell.open(Screen.Site(s.sourceId)) else model.refresh() }
                     }
+                    if (s.marinating) Notice("Marinating. $unread of ${count(s.goal, "chapter")} saved up.", Modifier.padding(bottom = 16.dp), "Stop") { act.follow(s) }
+                    else if (s.dropped) Notice("You dropped it ${ago(s.droppedAt).lowercase()}.", Modifier.padding(bottom = 16.dp), "Pick it up") { act.follow(s) }
                     if (s.inLibrary) {
                         if (!missing) ReadButton(list, model.loading) { shell.open(Screen.Reader(it.id)) }
                         Toggles(s, act, addFile.takeIf { !missing })
@@ -199,7 +204,7 @@ fun SeriesScreen(seriesId: Long) {
                     val book = c.book
                     if (book != null && book != shown.getOrNull(i - 1)?.book) Txt("Book $book", Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 4.dp).semantics { heading() }, anek(17f, 750))
                 }
-                ChapterRow(c, { shell.open(Screen.Reader(c.id)) }, { act.chapterMenu(c, first = c.position == 0, s.inLibrary, ownFile = s.fromFiles) }, dated = !s.fromFiles)
+                ChapterRow(c, { shell.open(Screen.Reader(c.id)) }, { act.chapterMenu(c, first = c.position == 0, s.inLibrary && !s.dropped, ownFile = s.fromFiles) }, dated = !s.fromFiles)
             }
             item { Box(Modifier.buttonRoom().height(30.dp)) }
         }
@@ -214,9 +219,10 @@ private fun Toggles(s: Series, act: SeriesActions, onNext: (() -> Unit)?) = Row(
     horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {
     Toggle(Icons.Check, "In library", true, Modifier.weight(1f)) { act.remove(s) }
-    if (!s.novel) Toggle(Icons.Pin, if (s.pinned) "Pinned" else "Pin", s.pinned, Modifier.weight(1f)) { act.pin(s) }
+    if (!s.novel && !s.dropped) Toggle(Icons.Pin, if (s.pinned) "Pinned" else "Pin", s.pinned, Modifier.weight(1f)) { act.pin(s) }
     if (onNext != null) Toggle(Icons.Plus, "Add the next book", false, Modifier.weight(1f)) { onNext() }
-    else if (!s.fromFiles) Toggle(Icons.Bell, if (s.alerts) "Alerts on" else "Alerts off", s.alerts, Modifier.weight(1f)) { act.alerts(s) }
+    // The others stay quiet, whatever this says.
+    else if (!s.fromFiles && s.pace == Pace.Following) Toggle(Icons.Bell, if (s.alerts) "Alerts on" else "Alerts off", s.alerts, Modifier.weight(1f)) { act.alerts(s) }
 }
 
 @Composable
@@ -248,7 +254,7 @@ private fun SourceOff(source: SourceEntry?, inLibrary: Boolean) {
 }
 
 @Composable
-private fun Hero(s: Series, ink: Boolean, onBack: () -> Unit, onMore: (() -> Unit)?) {
+private fun Hero(s: Series, ink: Boolean, soaked: Float, onBack: () -> Unit, onMore: (() -> Unit)?) {
     val c = Lumi.colors
     Box(Modifier.fillMaxWidth().height(HERO)) {
         Box(
@@ -259,7 +265,10 @@ private fun Hero(s: Series, ink: Boolean, onBack: () -> Unit, onMore: (() -> Uni
             }.clip(HeroShape),
         ) {
             if (s.novel && s.ownCover() == null && (s.coverUrl == null || s.look?.cover == CoverKind.Cloth)) Box(Modifier.fillMaxSize().background(s.coverCloth))
-            else SeriesArt(s, Modifier.fillMaxSize(), if (ink) Drawn.Ink else Drawn.Colour)
+            else if (s.marinating) {
+                val level = rising(soaked)
+                Soaked({ level.value }, Modifier.fillMaxSize()) { fill, drawn -> SeriesArt(s, fill, drawn) }
+            } else SeriesArt(s, Modifier.fillMaxSize(), if (ink) Drawn.Ink else Drawn.Colour)
             Shade(.7f)
         }
         BoxButton(Icons.Back, "Back", onBack, Modifier.clockRoom().padding(14.dp))

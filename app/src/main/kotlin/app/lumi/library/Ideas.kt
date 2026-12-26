@@ -148,9 +148,10 @@ class Ideas(
         val mine = on.filter { it.lang in languages }.ifEmpty { on }.sortedByDescending { use[it.id] ?: 0 }
         return Want(
             on = s.suggest && mine.isNotEmpty(),
-            read = cards.filter { it.begun }.take(MOST_SERIES).map { ReadSeries(it.series.title, it.total - it.unread) },
+            // Someone who dropped a series doesn't want more like it.
+            read = cards.filter { it.begun && !it.series.dropped }.take(MOST_SERIES).map { ReadSeries(it.series.title, it.total - it.unread) },
             known = known.mapTo(HashSet()) { plain(it.title) }, not = s.notForMe,
-            soon = cards.isNotEmpty() && cards.sumOf { it.unread } <= FEW_CHAPTERS,
+            soon = cards.isNotEmpty() && cards.filter { it.series.onPage }.sumOf { it.unread } <= FEW_CHAPTERS,
             sources = mine.take(MOST_SOURCES).map { it.id }, online = net,
         )
     }

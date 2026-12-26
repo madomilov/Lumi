@@ -268,11 +268,11 @@ private fun OwnRow(card: SeriesCard, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val frame = Modifier.size(70.dp, 98.dp).border(LumiShape.border, if (Lumi.colors.night) Color.Transparent else Lumi.colors.ink)
-        val drawn = if (card.caughtUp) Drawn.Ink else Drawn.Colour
+        val drawn = if (card.caughtUp || !s.onPage) Drawn.Ink else Drawn.Colour
         if (s.novel) BookArt(s, frame, drawn) else SeriesArt(s, frame, drawn)
         Column(Modifier.weight(1f)) {
             Txt(s.title, Modifier.padding(bottom = 3.dp), anek(18f, 700, lineHeight = 1.2f), maxLines = 3)
-            Txt(if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read", style = LumiType.small, color = Lumi.colors.ink2)
+            Txt(if (s.dropped) "Dropped" else if (s.marinating) "Marinating, ${card.unread} of ${s.goal}" else if (s.ready) "${card.unread} ready" else if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read", style = LumiType.small, color = Lumi.colors.ink2)
         }
         Icon(Icons.Next, color = Lumi.colors.ink2)
     }

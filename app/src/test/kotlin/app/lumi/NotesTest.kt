@@ -87,6 +87,20 @@ class NotesTest {
         assertEquals(listOf(true, false), saved().map { it.finished })
     }
 
+    @Test fun scrollingAddsUp() {
+        // The first bit is scrolled before it's clear which chapter is on screen.
+        notes.moved(chapter(1), .25f)
+        notes.seen(series, chapter(1))
+        repeat(4) { after(10) { notes.moved(chapter(1), .5f) } }
+        after(10) { notes.moved(chapter(2), .125f); notes.seen(series, chapter(2)) }
+        after(20) { notes.rest() }
+        assertEquals(listOf(2.25f, .125f), saved().map { it.metres })
+        // Coming back soon goes on with the same note, and its distance as well.
+        after(60) { notes.seen(series, chapter(2)); notes.moved(chapter(2), 1f) }
+        after(20) { notes.rest() }
+        assertEquals(listOf(2.25f, 1.125f), saved().map { it.metres })
+    }
+
     @Test fun aLookKeepsEverything() {
         val text = LookText()
         val look = OwnLook(CoverKind.Own, "a.jpg", -5, 7, .2f, .3f, SpineKind.Own, 9, "b.jpg", .1f, .9f, 2.5f, "Short", false)

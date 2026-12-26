@@ -1,5 +1,6 @@
 package app.lumi.reader
 
+import app.lumi.data.Pace
 import app.lumi.novels.BookArt
 import app.lumi.ui.components.SeriesArt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,6 +97,7 @@ private fun Newest(model: Reading<*>, section: OpenChapter, prefs: ReaderSetting
     val series = model.series ?: return
     val settings by parts.settings.data.collectAsStateWithLifecycle(null)
     val alerts = series.alerts && settings?.alerts != false
+    val marinating = series.inLibrary && series.pace == Pace.Marinating && !series.ended
     val finished = series.status == SManga.COMPLETED || series.status == SManga.PUBLISHING_FINISHED
     val left = model.chapters.count { !it.read && it.id != section.chapter.id }
     var inked by remember { mutableStateOf(false) }
@@ -119,11 +121,12 @@ private fun Newest(model: Reading<*>, section: OpenChapter, prefs: ReaderSetting
             when {
                 left > 0 -> "${count(left, "earlier chapter")} still to read."
                 finished -> "${series.title} ends here, after ${count(model.chapters.size, "chapter")}."
-                else -> listOfNotNull(every?.let { "$it." }, "Lumi will tell you when the next one lands.".takeIf { series.inLibrary && alerts && parts.alerts.allowed }).joinToString(" ")
+                marinating -> "Now it marinates again, until there are ${count(series.goal, "new chapter")}."
+                else -> listOfNotNull(every?.let { "$it." }, "Lumi will tell you when the next one lands.".takeIf { series.inLibrary && alerts && !series.dropped && parts.alerts.allowed }).joinToString(" ")
             },
             front,
         )
-        if (!finished && series.inLibrary && !alerts) button("Tell me about new chapters", Icons.Bell) { model.setAlerts(true) }
+        if (!finished && series.inLibrary && !alerts && series.pace == Pace.Following) button("Tell me about new chapters", Icons.Bell) { model.setAlerts(true) }
         if (!series.inLibrary) button("Add to library", Icons.Plus) { shell.askWhereYouAre(parts, series.id) }
         LinkButton("Back to library", shell::backToLibrary, color = front)
     }
