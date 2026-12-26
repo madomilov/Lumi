@@ -174,7 +174,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **Lumi notes which chapter you read, when and for how long**, for a look back at the year later. Nothing shows them yet. They stay on the phone and in your backups.
 - **Only real reading counts:** at most three minutes for a spot where nothing moves, and nothing under five seconds. After half an hour away, the same chapter gets a new note.
 
-## Marinating and Dropped
+## Marinating and Dropped (0.3.3)
 
 **Where they are**
 - **Two panels at the end of the library**, one for each, on the comics and on the novels side. They're only there when something is in them.
