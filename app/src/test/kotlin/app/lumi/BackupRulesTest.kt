@@ -42,4 +42,11 @@ class BackupRulesTest {
         assertEquals("1 July, 03:12", day(at(1, 3, 12)))
         assertEquals("1 July 2025, 03:12", day(at(1, 3, 12).withYear(2025)))
     }
+
+    /** The night the clock goes back, or a flight to the west. */
+    @Test fun theOneThatWasJustSavedStays() {
+        val files = listOf(file(2, "02.50.00"), file(2, "02.10.00"), file(1, "03.00.00"))
+        val gone = Backups.tooMany(files, just = file(2, "02.10.00").first)
+        assertTrue("$gone", file(2, "02.10.00").second !in gone)
+    }
 }

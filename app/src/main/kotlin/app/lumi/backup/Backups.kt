@@ -227,15 +227,15 @@ class Backups(
         withContext(Dispatchers.IO) {
             val problem = try {
                 val temp = File(context.cacheDir, "backup.zip")
+                val name = "Lumi ${NAME.format(LocalDateTime.now())}.zip"
                 try {
                     temp.outputStream().use { write(it) }
-                    val name = "Lumi ${NAME.format(LocalDateTime.now())}.zip"
                     val tree = settings.data.first().backupFolder
                     if (tree == null) saveToDocuments(name, temp) else saveToTree(Uri.parse(tree), name, temp)
                 } finally {
                     temp.delete()
                 }
-                prune()
+                prune(name)
                 null
             } catch (e: IOException) {
                 e.message ?: "The backup couldn't be saved."
@@ -299,8 +299,9 @@ class Backups(
         return all.filter { OURS.matches(it.first) }.sortedByDescending { it.first }
     }
 
-    private suspend fun prune() {
-        for ((_, uri) in tooMany(files().map { it.first to it })) {
+    /** The one that was [just] saved always stays. After the clock went back, its name isn't the newest. */
+    private suspend fun prune(just: String) {
+        for ((_, uri) in tooMany(files().map { it.first to it }, just)) {
             if (settings.data.first().backupFolder != null) DocumentFile.fromSingleUri(context, uri)?.delete() else context.contentResolver.delete(uri, null, null)
         }
     }
@@ -317,9 +318,9 @@ class Backups(
         private val documents get() = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
         /** From files with the newest first: everything but the newest of each of the last [KEEP] days that have one. */
-        internal fun <T> tooMany(files: List<Pair<String, T>>): List<T> {
+        internal fun <T> tooMany(files: List<Pair<String, T>>, just: String? = null): List<T> {
             val keep = files.groupBy { it.first.substring(5, 15) }.toSortedMap(reverseOrder()).values.take(KEEP).map { it.first() }.toSet()
-            return files.filter { it !in keep }.map { it.second }
+            return files.filter { it !in keep && it.first != just }.map { it.second }
         }
 
         /** "Today, 03:12". */
