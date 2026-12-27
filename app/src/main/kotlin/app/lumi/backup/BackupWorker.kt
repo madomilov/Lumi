@@ -33,11 +33,12 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         /** Follows the switch in Settings. */
         fun start(parts: AppParts) = parts.scope.launch {
             parts.settings.data.map { it.dailyBackup }.distinctUntilChanged().collect { on ->
-                if (on) schedule(parts) else WorkManager.getInstance(parts.app).cancelUniqueWork(WORK)
+                // One that failed isn't one that was missed. It waits for the next night.
+                if (on) schedule(parts, catchUp = parts.settings.data.first().backupProblem == null) else WorkManager.getInstance(parts.app).cancelUniqueWork(WORK)
             }
         }
 
-        private suspend fun schedule(parts: AppParts, catchUp: Boolean = true) {
+        private suspend fun schedule(parts: AppParts, catchUp: Boolean) {
             val next = nextBackup(ZonedDateTime.now(), parts.settings.data.first().lastBackupAt, catchUp = catchUp)
             // The next time is set by hand each day. Otherwise one late backup would make every later one late too.
             val work = PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS).setNextScheduleTimeOverride(next.toInstant().toEpochMilli()).build()

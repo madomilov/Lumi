@@ -6,6 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import app.lumi.data.LumiSettings
+import app.lumi.data.Series
 import app.lumi.lumi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -64,5 +65,26 @@ class BackupWorkerScheduleTest {
             "expected next backup near $expected, got $nextRun (now=$now)",
             nextRun >= expected - 5_000L,
         )
+    }
+
+    @Test fun openingLumiAfterAFailedOneStillWaitsForTheNight() = runBlocking {
+        before = parts.settings.data.first()
+        val wm = WorkManager.getInstance(context)
+        val stale = ZonedDateTime.now().minusDays(2).toInstant().toEpochMilli()
+        parts.settings.updateData { it.copy(dailyBackup = true, lastBackupAt = stale, backupFolder = "content://app.lumi.missing/tree/0", backupProblem = "It failed last night.") }
+        wm.cancelUniqueWork("backup").result.get()
+        // An empty library wouldn't even try.
+        val id = parts.database.series().insert(Series(sourceId = 9086, url = "/night", title = "Night", inLibrary = true, novel = true))
+        // What Lumi does at every start.
+        val start = BackupWorker.start(parts)
+        try {
+            delay(1_500)
+            val expected = nextBackup(ZonedDateTime.now(), stale, catchUp = false).toInstant().toEpochMilli()
+            assertTrue(wm.getWorkInfosForUniqueWork("backup").get().single().nextScheduleTimeMillis >= expected - 5_000L)
+            assertTrue("it didn't try again", parts.settings.data.first().backupProblem == "It failed last night.")
+        } finally {
+            start.cancel()
+            parts.database.series().delete(id)
+        }
     }
 }
