@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
@@ -106,7 +107,7 @@ class NovelScript(
     private suspend fun <T> use(block: suspend (Running) -> T): T = withContext(Dispatchers.IO) {
         val now = lock.withLock {
             idle?.cancel()
-            running?.takeIf { it.alive }?.also { it.users.incrementAndGet() } ?: start().also { running = it; it.users.incrementAndGet() }
+            (running?.takeIf { it.alive } ?: start().also { running = it }).also { it.users++ }
         }
         try {
             withTimeout(PATIENCE) { block(now) }
@@ -115,11 +116,16 @@ class NovelScript(
             now.close()
             throw SocketTimeoutException()
         } finally {
-            if (now.users.decrementAndGet() == 0) {
-                now.rest()
-                idle = scope.launch {
-                    delay(IDLE)
-                    lock.withLock { if (now.users.get() == 0 && running === now) end() }
+            // Under the lock, so that it never stops what someone who comes in right now asks for. Also when this one was cancelled.
+            withContext(NonCancellable) {
+                lock.withLock {
+                    if (--now.users == 0) {
+                        now.rest()
+                        if (running === now) idle = scope.launch {
+                            delay(IDLE)
+                            lock.withLock { if (now.users == 0 && running === now) end() }
+                        }
+                    }
                 }
             }
         }
@@ -145,16 +151,16 @@ class NovelScript(
     }
 
     private inner class Running(private val isolate: JavaScriptIsolate, val about: About) {
-        val users = AtomicInteger()
+        /** Only touched under [lock]. */
+        var users = 0
         @Volatile var alive = true
             private set
         private val life = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         /** Whatever a script makes go wrong here, the app goes on. When it matters, the loop below or the caller notices. */
         private val errands = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Log.w("LumiNovels", "${about.name}: $e") })
         private val nextCall = AtomicInteger()
-        private val waiting = ConcurrentHashMap<Int, CompletableDeferred<JsonElement>>()
+        private val waiting = ConcurrentHashMap<Int, Call>()
         private val bodies = ConcurrentHashMap<Int, ByteArray>()
-        @Volatile private var problem: Throwable? = null
         private val client = web.newBuilder().cookieJar(SiteCookies(about.site, web.cookieJar)).cache(null).rateLimit(PER_SECOND, 1.seconds).build()
         private val clientStaying by lazy { client.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
@@ -167,18 +173,18 @@ class NovelScript(
                 } catch (e: Throwable) {
                     // The process is gone, or the source used up all the memory it may have.
                     alive = false
-                    waiting.values.forEach { it.completeExceptionally(IOException("The source stopped in the middle. Try again.", e)) }
+                    waiting.values.forEach { it.answer.completeExceptionally(IOException("The source stopped in the middle. Try again.", e)) }
                 }
             }
         }
 
         suspend fun call(job: String, args: JsonArray): Answer {
             val id = nextCall.incrementAndGet()
-            val answer = CompletableDeferred<JsonElement>()
-            waiting[id] = answer
+            val call = Call()
+            waiting[id] = call
             try {
                 isolate.run("lumi.call($id, ${JsonPrimitive(job)}, $args)")
-                return Answer(answer.await(), problem)
+                return Answer(call.answer.await(), call.problem)
             } finally {
                 waiting.remove(id)
             }
@@ -188,20 +194,28 @@ class NovelScript(
         fun rest() {
             errands.coroutineContext[Job]?.cancelChildren()
             bodies.clear()
-            problem = null
+        }
+
+        /**
+         * How the last request of a call went. The script doesn't say which one it belongs to, so while there are several, none
+         * of them gets the blame. A search that finds nothing would otherwise show what went wrong with a chapter.
+         */
+        private fun went(problem: Throwable?) {
+            val calls = waiting.values.toList()
+            calls.forEach { it.problem = problem.takeIf { calls.size == 1 } }
         }
 
         fun close() {
             alive = false
             life.cancel()
             errands.cancel()
-            waiting.values.forEach { it.completeExceptionally(IOException("The source stopped in the middle. Try again.")) }
+            waiting.values.forEach { it.answer.completeExceptionally(IOException("The source stopped in the middle. Try again.")) }
             isolate.close()
         }
 
         private suspend fun handle(e: Event) {
             when (e.kind) {
-                "done" -> waiting[e.id]?.let { if (e.result != null) it.complete(json.parseToJsonElement(e.result)) else it.completeExceptionally(explain(e)) }
+                "done" -> waiting[e.id]?.let { if (e.result != null) it.answer.complete(json.parseToJsonElement(e.result)) else it.answer.completeExceptionally(explain(e, it.problem)) }
                 "keep" -> kept.put(e.key!!, e.item)
                 "timer" -> { delay(e.ms.toLong().coerceAtMost(PATIENCE)); isolate.run("lumi.tick(${e.id})") }
                 "text" -> {
@@ -211,12 +225,12 @@ class NovelScript(
                 "bytes" -> answer(e.id, JsonPrimitive(Base64.getEncoder().encodeToString(bodies[e.of] ?: ByteArray(0))))
                 "fetch" -> try {
                     val got = fetch(e)
-                    problem = if (got.ok) null else got.problem
+                    went(if (got.ok) null else got.problem)
                     answer(e.id, got.json)
                 } catch (x: CancellationException) {
                     throw x
                 } catch (x: Exception) {
-                    problem = x
+                    went(x)
                     isolate.run("lumi.refuse(${e.id}, ${JsonPrimitive(x.message ?: "Network request failed")})")
                 }
                 "log" -> if (BuildConfig.DEBUG) Log.d("LumiNovels", "${about.name}: ${e.text}")
@@ -260,7 +274,7 @@ class NovelScript(
             }
         }
 
-        private fun explain(e: Event): Throwable {
+        private fun explain(e: Event, problem: Throwable?): Throwable {
             val said = e.error.orEmpty()
             if (BuildConfig.DEBUG) Log.d("LumiNovels", "${about.name} failed: ${e.type} $said (${e.status})")
             val status = e.status.takeIf { it in 400..599 } ?: STATUS.find(said)?.value?.toInt()
@@ -271,6 +285,12 @@ class NovelScript(
                 else -> IOException(said)
             }
         }
+    }
+
+    /** Someone waiting for the script. [problem] is what went wrong with the last request, if it's surely one of its own. */
+    private class Call {
+        val answer = CompletableDeferred<JsonElement>()
+        @Volatile var problem: Throwable? = null
     }
 
     private class Got(val json: JsonObject, val ok: Boolean, val problem: Throwable)
