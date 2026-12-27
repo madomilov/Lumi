@@ -40,6 +40,7 @@ class LibraryRepository(
 
     /** Series that are loading from their source right now. */
     private val loading = ConcurrentHashMap<Long, Deferred<List<Chapter>>>()
+    private val movedTo = ConcurrentHashMap<Long, Long>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun library(): Flow<List<SeriesCard>> = seriesDao.library()
@@ -81,6 +82,12 @@ class LibraryRepository(
         val series = seriesDao.get(seriesId) ?: return
         if (series.later && series.checkedAt <= series.addedAt || System.currentTimeMillis() - series.checkedAt !in 0..JUST_NOW) refresh(seriesId)
     }
+
+    /** The number an entry has since its source gave it another address. An open chapter still has the old one. */
+    fun idNow(id: Long): Long = generateSequence(id) { movedTo[it] }.last()
+
+    /** The entry of a chapter that was open while its source gave it another address, or any other that may stand in for it. */
+    private fun List<Chapter>.nowOf(chapter: Chapter): Chapter? = idNow(chapter.id).let { id -> find { it.id == id && it.number == chapter.number } } ?: standIn(chapter)
 
     private fun startLoading(seriesId: Long): Deferred<List<Chapter>> {
         val job = scope.async(start = CoroutineStart.LAZY) {
@@ -185,6 +192,7 @@ class LibraryRepository(
         chapterDao.delete(gone.filter { it.id !in kept }.map { it.id })
         val ids = chapterDao.insert(moved)
         val added = moved.zip(ids) { c, id -> c.copy(id = id) }
+        for (c in added.filter { it.id > 0 }) for (o in origins.getValue(c.url)) movedTo.putIfAbsent(o.id, c.id)
         val away = HashSet<Long>()
         for (c in added.filter { it.id > 0 }) {
             val old = origins.getValue(c.url).find { it.download == DownloadState.Done && it.id !in away } ?: continue
@@ -352,7 +360,7 @@ class LibraryRepository(
         val now = System.currentTimeMillis()
         // While it was open, its source may have given it another address. Then a new entry has taken over from this one.
         val id = if (chapterDao.get(chapter.id) != null) chapter.id
-        else chapterDao.of(chapter.seriesId).filter { !it.read }.standIn(chapter)?.id ?: return@withTransaction
+        else chapterDao.of(chapter.seriesId).nowOf(chapter)?.takeIf { !it.read }?.id ?: return@withTransaction
         chapterDao.setPlace(id, page, offset, progress, now)
         seriesDao.setLastRead(chapter.seriesId, now)
     }
@@ -363,7 +371,7 @@ class LibraryRepository(
         val all = chapterDao.of(series)
         // As in [savePlace], one that was open can have another address by now.
         val there = all.mapTo(HashSet()) { it.id }
-        some.filter { it.id !in there }.mapNotNullTo(ids) { all.standIn(it)?.id }
+        some.filter { it.id !in there }.mapNotNullTo(ids) { all.nowOf(it)?.id }
         // Some sites count from 1 again in every season. Then the number alone says nothing, and only translators who have it as often go together.
         val same = all.filter { it.number >= 0 }.groupBy { it.number }.values.flatMap { by ->
             val each = by.groupBy { it.scanlator }

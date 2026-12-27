@@ -568,4 +568,17 @@ class LibrarySafetyTest {
         assertEquals(listOf(true, true, false, false, false, false), after.map { it.read })
         assertEquals(halfway.take(3), after[2].kept().take(3))
     }
+
+    @Test fun anOpenSeasonStaysTheSameWhenTheListGetsLonger() = runBlocking {
+        site.list = listOf(Triple("/s1/1", 1f, "A"), Triple("/s2/1", 1f, "A"))
+        val id = series()
+        val open = library.chaptersOnce(id).last()
+        site.list = listOf(Triple("/0", 0f, "A")) + site.list.map { it.copy(first = "/new" + it.first) }
+        library.refresh(id)
+        library.savePlace(open, 9, .7f, .65f)
+        assertEquals(listOf(0, 0, 9), library.chaptersOnce(id).map { it.page })
+        library.markRead(listOf(open))
+        assertEquals(listOf(false, false, true), library.chaptersOnce(id).map { it.read })
+        assertEquals(library.chaptersOnce(id).last().id, library.idNow(open.id))
+    }
 }
