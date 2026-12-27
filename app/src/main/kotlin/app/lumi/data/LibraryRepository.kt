@@ -160,7 +160,7 @@ class LibraryRepository(
         val gone = old.filter { it.url !in urls }
         val goneByNumber = gone.filter { it.number >= 0 }.associateBy { it.number }
         // Downloaded chapters stay when the source drops them. Reading them still works. They keep their place in the list.
-        val newNumbers = latest.filter { it.id == 0L }.mapTo(HashSet()) { it.number }
+        val newNumbers = latest.filter { it.id == 0L && it.number >= 0 }.mapTo(HashSet()) { it.number }
         val orphans = gone.filter { it.download == DownloadState.Done && it.number !in newNumbers }
         if (orphans.isNotEmpty()) {
             val all = latest.toMutableList()

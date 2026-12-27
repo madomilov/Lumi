@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.lumi.data.Chapter
+import app.lumi.data.DownloadState
 import app.lumi.data.LibraryRepository
 import app.lumi.data.LumiDatabase
 import app.lumi.data.LumiSettingsSerializer
@@ -28,6 +29,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -116,5 +119,21 @@ class LibrarySafetyTest {
         site.go.complete(Unit)
         late.await()
         assertEquals("/B", db.series().get(id)!!.url)
+    }
+
+    @Test fun aDownloadedChapterWithoutANumberStaysWhenAnotherOneArrives() = runBlocking {
+        site.list = listOf(Triple("/prologue", -1f, "A")) + site.list
+        val id = series()
+        val prologue = library.chaptersOnce(id).first()
+        library.savePlace(prologue, 2, .3f, .4f)
+        db.chapters().setDownload(prologue.id, DownloadState.Done, 4096)
+        site.list = site.list.drop(1) + Triple("/bonus", -1f, "A")
+        library.refresh(id)
+
+        val kept = db.chapters().get(prologue.id)
+        assertNotNull(kept)
+        assertEquals(.4f, kept!!.progress)
+        assertEquals(DownloadState.Done, kept.download)
+        assertTrue(library.chaptersOnce(id).any { it.url == "/bonus" })
     }
 }
