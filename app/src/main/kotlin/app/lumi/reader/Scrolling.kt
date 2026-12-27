@@ -8,8 +8,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -31,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -68,6 +72,11 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
         snapshotFlow { strip.section.takeIf { model.auto || !list.isScrollInProgress && !moving() && !strip.dragging } to model.sections.size }
             .collect { (section, _) -> if (section != null) model.arrived(section) }
     }
+    // The map only looks around. Where it's let go counts, once the strip got there.
+    var looking by remember(strip) { mutableStateOf(false) }
+    LaunchedEffect(strip) {
+        snapshotFlow { strip.dragging }.collectLatest { if (it) looking = true else { repeat(2) { withFrameNanos { } }; looking = false } }
+    }
     LaunchedEffect(strip) {
         snapshotFlow {
             val now = strip.now
@@ -75,6 +84,7 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
                 // The bottom of the strip came on screen, or is already above it.
                 when {
                     now == null || !s.ready || s.startAt != null -> false
+                    strip.dragging || looking -> false
                     now.section === s -> now.y + strip.screen * 1.01f >= s.height && s.complete
                     else -> model.sections.indexOf(s) < model.sections.indexOf(now.section)
                 }
