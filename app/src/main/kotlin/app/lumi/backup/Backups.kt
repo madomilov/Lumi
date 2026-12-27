@@ -162,7 +162,6 @@ class Backups(
                 // Chapters get the numbers from the backup, so anything stored under the old ones has to go. Only now, because
                 // until here everything can still stay as it was.
                 if (back == null) downloads.setAside() else downloads.putBack(back)
-                settings.updateData { new.settings.withPhoneOf(it) }
                 had
             }
         } finally {
@@ -186,6 +185,7 @@ class Backups(
                 }
                 // Before the sources, because many read their settings only once, when they start.
                 SourceSettings.restore(context, settings.data.first().sourceSettings, new.settings.sourceSettings)
+                settings.updateData { new.settings.withPhoneOf(it) }
                 sources.replaceAll(plugins)
             }
         } catch (e: SQLiteConstraintException) {
