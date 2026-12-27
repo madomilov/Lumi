@@ -10,6 +10,7 @@ import app.lumi.data.LumiDatabase
 import app.lumi.data.PageStore
 import app.lumi.data.Series
 import app.lumi.engine.Turns
+import app.lumi.lumi
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -104,6 +105,27 @@ class BooksTest {
         assertEquals(listOf(true, true, false, false), again.map { it.read })
         assertEquals(.6f, again[2].progress)
         assertTrue("page 3." in pages.text(again[2].id).html)
+    }
+
+    /** After a restore a novel is there without its file. This one goes through the whole app, because the sheet for adding does. */
+    @Test fun aShorterFileDoesNotTakeWhatWasRead() = runBlocking {
+        val parts = app.lumi
+        val title = "Tide ${System.nanoTime()}"
+        suspend fun pick(chapters: Int) = listOf(parts.books.open(epub(title, chapters).inputStream(), "$title.epub"))
+        val id = parts.addNovel(pick(4), title)!!
+        try {
+            parts.library.savePlace(parts.library.chaptersOnce(id).last(), 1, .3f, .6f)
+            assertTrue(File(app.filesDir, "books/${parts.database.series().get(id)!!.url}").deleteRecursively())
+            val refused = runCatching { parts.addNovel(pick(2), title) }.exceptionOrNull()
+            assertEquals("$title has 4 chapters and this file only 2. Pick all its files together.", refused?.message)
+            assertEquals(listOf(0f, 0f, 0f, .6f), parts.library.chaptersOnce(id).map { it.progress })
+            // The right one brings it back.
+            assertEquals(id, parts.addNovel(pick(4), title))
+            assertEquals(.6f, parts.library.chaptersOnce(id).last().progress)
+        } finally {
+            parts.database.series().get(id)?.let { File(app.filesDir, "books/${it.url}").deleteRecursively() }
+            parts.database.series().delete(id)
+        }
     }
 
     @Test fun filesFindTheirNovelWhateverTheySay() = runBlocking {

@@ -123,6 +123,13 @@ suspend fun AppParts.addNovel(books: List<PickedBook>, title: String, startAt: I
         books.forEach { it.discard() }
         return null
     }
+    // After a restore the novel is here without its file. Chapters that this file doesn't have would lose what was read.
+    val before = database.series().get(Books.ID, key)?.takeIf { it.inLibrary }?.let { database.chapters().of(it.id).size } ?: 0
+    val new = books.sumOf { it.info.chapters.size }
+    if (new < before) {
+        books.forEach { it.discard() }
+        throw BadBook("$title has ${count(before, "chapter")} and ${if (books.size == 1) "this file" else "these files"} only $new. Pick all its files together.")
+    }
     this.books.keep(books, title)
     val id = library.open(Series(sourceId = Books.ID, url = key, title = title, author = books.first().info.author, novel = true))
     library.refresh(id)
