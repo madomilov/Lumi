@@ -190,6 +190,15 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
         add(chapter, resume = true)
     }
 
+    /** Jumps to a chapter from the list: nothing left behind is marked as read, and its saved place is kept. */
+    fun jump(chapter: Chapter) {
+        auto = false
+        controls = true
+        sections.toList().forEach(::drop)
+        startingOver()
+        add(chapter, resume = true)
+    }
+
     /** Adds the next chapter below the last one. */
     fun flow() {
         val last = sections.lastOrNull()?.takeIf { it.ready } ?: return

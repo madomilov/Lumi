@@ -140,7 +140,10 @@ fun <S : OpenChapter> ReaderFrame(
         ) {
             BottomBar(model, section) {
                 shell.showSheet(scrolling = false) {
-                    ChapterList(model.chapters, section?.chapter?.id, find = model.series?.novel == true) { shell.hideSheet(); model.show(it) }
+                    ChapterList(model.chapters, section?.chapter?.id, find = model.series?.novel == true) {
+                        shell.hideSheet()
+                        if (it.id != section?.chapter?.id) model.jump(it)
+                    }
                 }
             }
         }
