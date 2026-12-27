@@ -183,8 +183,10 @@ class Downloads(
         val tried = mutableSetOf<Long>()
         var later = false
         while (pages.roomLeft() > SPARE) {
+            // During a pause, only what the user asks for one by one.
+            val paused = settings.data.first().downloadsPaused
             val next = chapters.queue().firstOrNull { c ->
-                if (c.id in tried) return@firstOrNull false
+                if (c.id in tried || paused && !c.asked) return@firstOrNull false
                 val source = db.series().get(c.seriesId)?.sourceId ?: return@firstOrNull false
                 (strikes[source] ?: 0) < 2 && sources.get(source) != null
             } ?: break
