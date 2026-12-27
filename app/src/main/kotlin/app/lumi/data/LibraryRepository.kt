@@ -162,9 +162,10 @@ class LibraryRepository(
         // Some sites change a chapter's address. The new one takes over what was read and where.
         val gone = old.filter { it.url !in urls || it.url !in byUrl }
         val goneByNumber = gone.filter { it.number >= 0 }.groupBy { it.number }
+        val origins = latest.filter { it.id == 0L }.let { new -> val nth = new.nth(); new.associate { it.url to it.origin(goneByNumber[it.number].orEmpty(), nth.getValue(it.url)) } }
         // Downloaded chapters stay when the source drops them. Reading them still works. They keep their place in the list.
-        val newNumbers = latest.filter { it.id == 0L && it.number >= 0 }.mapTo(HashSet()) { it.number }
-        val orphans = gone.filter { it.download == DownloadState.Done && it.number !in newNumbers }.map { if (sameSource) it else it.copy(url = "old:${it.id}") }
+        val takenOver = origins.values.flatMapTo(HashSet()) { all -> all.map { it.id } }
+        val orphans = gone.filter { it.download == DownloadState.Done && it.id !in takenOver }.map { if (sameSource) it else it.copy(url = "old:${it.id}") }
         if (orphans.isNotEmpty()) {
             val all = latest.toMutableList()
             orphans.sortedBy { it.position }.forEach { o ->
@@ -175,16 +176,10 @@ class LibraryRepository(
         }
         val (known, new) = latest.partition { it.id != 0L }
         val there = (old - gone.toSet()).filter { it.number >= 0 }.groupBy { it.number }
-        val alike = new.groupBy { it.number to it.scanlator }
-        /** What a new chapter was at its old address: the one from the same translator, or all with its number if there's none. */
-        fun Chapter.origin(): List<Chapter> {
-            val all = goneByNumber[number].orEmpty()
-            val same = all.filter { it.scanlator == scanlator }
-            // Seasons that count from 1 again keep their order.
-            return if (same.size > 1) listOf(same.getOrElse(alike.getValue(number to scanlator).indexOfFirst { it.url == url }) { same.last() }) else same.ifEmpty { all }
-        }
-        val moved = new.map { c -> c.origin().let { if (it.isEmpty()) c.asCopyOf(there[c.number].orEmpty()) else c.takeOver(it) } }
-            .let { all -> all.mapIndexed { i, c -> if (c.fresh && all.take(i).any { it.fresh && it.number >= 0 && it.number == c.number && it.scanlator != c.scanlator }) c.copy(fresh = false) else c } }
+        val nth = new.nth()
+        val moved = new.map { c -> origins.getValue(c.url).let { if (it.isEmpty()) c.asCopyOf(there[c.number].orEmpty()) else c.takeOver(it) } }
+            // Translations of one chapter that came together are told once.
+            .let { all -> all.mapIndexed { i, c -> if (c.fresh && all.take(i).any { it.fresh && it.number >= 0 && it.number == c.number && it.scanlator != c.scanlator && nth[it.url] == nth[c.url] }) c.copy(fresh = false) else c } }
         chapterDao.update(known.filter { it != byUrl[it.url] })
         val kept = orphans.mapTo(HashSet()) { it.id }
         chapterDao.delete(gone.filter { it.id !in kept }.map { it.id })
@@ -192,12 +187,26 @@ class LibraryRepository(
         val added = moved.zip(ids) { c, id -> c.copy(id = id) }
         val away = HashSet<Long>()
         for (c in added.filter { it.id > 0 }) {
-            val old = c.origin().find { it.download == DownloadState.Done && it.id !in away } ?: continue
-            if (moveDownload(old, c)) { away += old.id; chapterDao.setDownload(c.id, DownloadState.Done, old.bytes) }
+            val old = origins.getValue(c.url).find { it.download == DownloadState.Done && it.id !in away } ?: continue
+            if (!moveDownload(old, c)) continue
+            away += old.id
+            chapterDao.setDownloads(listOf(c.id), DownloadState.Done, asked = old.asked)
+            chapterDao.setDownload(c.id, DownloadState.Done, old.bytes)
         }
         if (firstTime) return@withTransaction emptyList()
         // One that only got another address was told about before, or will be.
-        added.filter { it.id > 0 && it.fresh && it.number !in goneByNumber }
+        added.filter { it.id > 0 && it.fresh && origins.getValue(it.url).isEmpty() }
+    }
+
+    /**
+     * What a new chapter was at its old address, from [gone], the ones with its number: the one from the same translator, or
+     * those of all others if there's none. Seasons that count from 1 again keep their order, so it's the [nth] of each.
+     */
+    private fun Chapter.origin(gone: List<Chapter>, nth: Int): List<Chapter> {
+        val same = gone.filter { it.scanlator == scanlator }
+        return (if (same.isNotEmpty()) listOf(same) else gone.groupBy { it.scanlator }.values)
+            // Without a translator, the same number twice is the same chapter twice.
+            .mapNotNull { by -> by.getOrNull(nth) ?: by.last().takeIf { scanlator == null || it.scanlator == null } }
     }
 
     /** Moves a marinating series to where it belongs, after its chapters changed. */

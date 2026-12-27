@@ -456,12 +456,61 @@ class LibrarySafetyTest {
         assertEquals(listOf(7f), checker.check { }.found.single().chapters.map { it.number })
     }
 
+    @Test fun aDownloadedTranslationStaysWhenOnlyTheOtherOneMoves() = runBlocking {
+        val id = halfRead()
+        site.list = listOf(Triple("/1", 1f, "A"), Triple("/newb2", 2f, "B"))
+        library.refresh(id)
+        assertEquals(listOf<List<Any>>(halfway, listOf(0, 0f, 0f, DownloadState.None)), library.chaptersOnce(id).drop(1).sortedBy { it.scanlator }.map { it.kept() })
+    }
+
+    @Test fun aNewSeasonStaysNewWhenTheAddressesChange() = runBlocking {
+        site.list = listOf(Triple("/s1/1", 1f, "A"), Triple("/s1/2", 2f, "A"))
+        val id = caughtUp()
+        site.list = listOf(Triple("/new/s1/1", 1f, "A"), Triple("/new/s1/2", 2f, "A"), Triple("/new/s2/1", 1f, "A"))
+        assertEquals(listOf("/new/s2/1"), checker.check { }.found.single().chapters.map { it.url })
+        assertEquals(listOf(true, true, false), library.chaptersOnce(id).map { it.read })
+    }
+
+    @Test fun aDownloadTheUserAskedForStaysAtItsNewAddress() = runBlocking {
+        val id = caughtUp()
+        val one = library.chaptersOnce(id).first()
+        db.chapters().setDownloads(listOf(one.id), DownloadState.Done, asked = true)
+        site.list = site.list.map { it.copy(first = "/new" + it.first) }
+        library.refresh(id)
+        val moved = library.chaptersOnce(id).first()
+        assertEquals(DownloadState.Done to true, moved.download to moved.asked)
+        assertTrue("it may not be cleared away as one that was read", db.chapters().done().isEmpty())
+    }
+
     private val twice = listOf(Triple("/s1/a", 1f, "A"), Triple("/s1/b", 1f, "B"), Triple("/s2/a", 1f, "A"), Triple("/s2/b", 1f, "B"))
+
+    @Test fun twoSeasonsInTwoTranslationsAreTwoNewChapters() = runBlocking {
+        site.list = listOf(Triple("/0", 0f, "A"))
+        val id = caughtUp()
+        site.list += twice
+        assertEquals(listOf("/s1/a", "/s2/a"), checker.check { }.found.single().chapters.map { it.url })
+        val card = db.series().library().first().single { it.series.id == id }
+        assertEquals(2 to 2, card.fresh to card.unread)
+    }
 
     @Test fun aSeasonIsLoadedAlsoWhenAnotherTranslationComesFirst() = runBlocking {
         site.list = listOf(Triple("/s1/b", 1f, "B"), Triple("/s1/a", 1f, "A"), Triple("/s2/a", 1f, "A"))
         val all = library.chaptersOnce(series())
         assertEquals(2, all.unread())
         assertEquals(listOf("/s1/b", "/s2/a"), ahead(all, null, 5).all.map { it.url })
+    }
+
+    @Test fun seasonsStayApartAtAnotherSourceWithAnotherTranslator() = runBlocking {
+        site.list = listOf(Triple("/s1/1", 1f, "A"), Triple("/s2/1", 1f, "A"))
+        val id = series()
+        val (one, two) = library.chaptersOnce(id)
+        library.markRead(listOf(one))
+        library.savePlace(two, page = 12, offset = .4f, progress = .6f)
+        db.chapters().setDownload(two.id, DownloadState.Done, 1234)
+        site.list = listOf(Triple("/one/1", 1f, "B"), Triple("/two/1", 1f, "B"))
+        library.move(id, site, SManga.create().apply { url = "/moved"; title = "A" })
+        val after = library.chaptersOnce(id)
+        assertEquals(listOf(true, false), after.map { it.read })
+        assertEquals(listOf<List<Any>>(listOf(0, 0f, 0f, DownloadState.None), halfway), after.map { it.kept() })
     }
 }
