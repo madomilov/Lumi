@@ -10,6 +10,7 @@ import app.lumi.data.LibraryRepository
 import app.lumi.data.LumiDatabase
 import app.lumi.data.LumiSettingsSerializer
 import app.lumi.data.Series
+import app.lumi.data.after
 import app.lumi.engine.Turns
 import app.lumi.updates.UpdateChecker
 import eu.kanade.tachiyomi.source.Source
@@ -135,5 +136,14 @@ class LibrarySafetyTest {
         assertEquals(.4f, kept!!.progress)
         assertEquals(DownloadState.Done, kept.download)
         assertTrue(library.chaptersOnce(id).any { it.url == "/bonus" })
+    }
+
+    @Test fun whatWasMarkedOutsideTheLibraryIsKept() = runBlocking {
+        val id = series(add = false)
+        library.markRead(library.chaptersOnce(id).take(2))
+        assertEquals("in a backup", 2, db.chapters().known().count { it.read })
+        db.series().update(db.series().get(id)!!.copy(checkedAt = System.currentTimeMillis() - 2 * 86_400_000L))
+        series("B")
+        assertEquals("after opening another series days later", 2, library.chaptersOnce(id).count { it.read })
     }
 }

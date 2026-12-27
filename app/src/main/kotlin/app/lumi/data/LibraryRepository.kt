@@ -312,6 +312,8 @@ class LibraryRepository(
         val numbers = some.mapNotNullTo(HashSet()) { c -> c.number.takeIf { it >= 0 } }
         chapterDao.of(series).filter { it.id in ids || it.number in numbers }.map { it.id }
             .chunked(SQL_LIMIT).forEach { chapterDao.markRead(it) }
+        // One that isn't in the library is only kept, and only in backups, once something of it was read.
+        if (seriesDao.get(series)?.let { !it.inLibrary && it.lastReadAt == 0L } == true) seriesDao.setLastRead(series, System.currentTimeMillis())
         begin(series)
         settle(series)
     }
