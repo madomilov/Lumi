@@ -85,7 +85,7 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
                 when {
                     now == null || !s.ready || s.startAt != null -> false
                     strip.dragging || looking -> false
-                    now.section === s -> now.y + strip.screen * 1.01f >= s.height && s.complete
+                    now.section === s -> now.y + strip.screen * 1.01f >= s.height && s.complete && !s.untouched
                     else -> model.sections.indexOf(s) < model.sections.indexOf(now.section)
                 }
             }

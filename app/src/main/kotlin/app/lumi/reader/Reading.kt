@@ -43,7 +43,7 @@ abstract class OpenChapter(val chapter: Chapter, internal val scope: CoroutineSc
         internal set
 
     /** The page to go on from can't be shown, and nothing was scrolled since. The exact place on it stays as it was saved. */
-    internal var untouched = false
+    internal var untouched by mutableStateOf(false)
 
     /** Whether it's known what's in it. Until then something else stands in for it. */
     abstract val ready: Boolean

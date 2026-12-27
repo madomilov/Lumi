@@ -39,9 +39,9 @@ class ExactPlaceTest {
     }.toByteArray()
 
     private var cid = 0L
-    private fun start(missing: Boolean) {
+    private fun start(missing: Boolean, atEnd: Boolean = false) {
         val bytes = png(if (missing) 640 else 4096)
-        val count = if (missing) 14 else 80
+        val count = if (atEnd) 6 else if (missing) 14 else 80
         runBlocking {
             sid = db.series().insert(Series(sourceId=789123L,url="/reader"+System.nanoTime(),title="Tall comic",
                 inLibrary=true,pinned=true,bannerCheckedAt=System.currentTimeMillis()))
@@ -49,7 +49,8 @@ class ExactPlaceTest {
                 download=DownloadState.Done,bytes=count*bytes.size.toLong()))).single()
             val c = db.chapters().get(cid)!!
             val dir = parts.pages.downloadFolder(c).apply { mkdirs() }
-            repeat(count) { i -> File(dir,"%04d".format(i)).writeBytes(bytes) }
+            repeat(count) { i -> File(dir,"%04d".format(i)).writeBytes(if (atEnd && i == count - 1) png(72) else bytes) }
+            db.chapters().setDownload(cid, DownloadState.Done, dir.listFiles()!!.sumOf { it.length() })
             if (missing) {
                 parts.library.savePlace(c, 4, .67f, .35f)
                 check(File(dir,"0004").delete())
@@ -106,5 +107,22 @@ class ExactPlaceTest {
         // Someone who scrolls from there has a new place.
         rule.runOnIdle { runBlocking { strip.list.scroll { scrollBy(strip.view.height * 2f) } } }
         rule.waitUntil(5000) { saved().page > 4 }
+    }
+
+    /** After the lost page there's only a short one, so all that's left is on the screen from the start. */
+    @Test fun aLostPageNearTheEndIsNotTheEnd() {
+        start(missing = true, atEnd = true)
+        rule.runOnIdle {
+            val s = model.sections.first()
+            check(s.pages!!.pages[4].state.value is PageState.Failed && s.complete)
+            check(strip.screen > 560f / 412f + 72f / 256f) { "Use portrait" }
+        }
+        rule.mainClock.advanceTimeBy(1500)
+        runBlocking { delay(800) }
+        val c = saved()
+        assertTrue("page=${c.page} offset=${c.pageOffset}, read=${c.read}", !c.read && c.page == 4 && kotlin.math.abs(c.pageOffset - .67f) < .01f)
+        // Someone who moves it has seen the end.
+        rule.runOnIdle { runBlocking { strip.list.scroll { scrollBy(-20f) }; strip.list.scroll { scrollBy(60f) } } }
+        rule.waitUntil(5000) { saved().read }
     }
 }
