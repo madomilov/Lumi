@@ -223,15 +223,16 @@ A night of looking for bugs. What Lumi does stayed the same, but a few things ha
 - **A restore changes everything or nothing.** Downloads are put aside for a minute, so "Undo" brings them back too.
 - **An empty library is never saved**, not even with "Back up now". It would take the place of that day's good backup.
 - **A nightly backup that fails waits for the next night**, also when Lumi is opened meanwhile. Settings say what went wrong, and "Back up now" always works.
+- **A source that can't be read during a restore stays on the phone**, as long as the backup has it too.
 - **An EPUB with fewer chapters than the restored novel has is refused**, because the rest would lose what was read. For a novel that was removed, only if something was read in them.
 - **Alerts go away with a restore**, because they could open something else afterwards.
 - **A backup without reading notes leaves the ones on the phone.** It's from before Lumi took them, so it says nothing about them.
 
 **New chapters**
 - **A second translation of a chapter you have isn't new**, and it's read if the first one is. Two translations count as one wherever Lumi counts chapters.
-- **The same number twice from the same translator is two chapters.** Some sites count from 1 again in every season. Reading one leaves the other alone, and both are counted, downloaded and opened.
+- **The same number twice from the same translator is two chapters.** Some sites count from 1 again in every season. Reading one leaves the other alone, and both are counted, downloaded and opened. Two translations of such seasons go together in order, but only when both have as many of them. Otherwise nothing is guessed.
 - **Without a translator's name nobody can tell.** Then reading one still marks both, as before, but a new one is told, because hiding a season is worse than one alert too many.
-- **A chapter that only got another address isn't new.** What was read and your place go along, even while it's open.
+- **A chapter that only got another address isn't new.** What was read and your place go along, even while it's open. If the same number is there more often than before, the last ones are new.
 - **What a check found is told later if Android stops it in the middle.** "Check now" doesn't clear that, but what it shows isn't told again.
 - **A series that waited in "Read later" starts without old news.** Only when its chapters were looked up within the last hour, the next one counts as new.
 - **A page of a novel's list of chapters that had some and is empty now is an error**, so nothing is deleted for it.
