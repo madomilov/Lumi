@@ -187,4 +187,33 @@ class LibrarySafetyTest {
         site.list += Triple("/8", 8f, "A")
         assertEquals(listOf(8f), checker.check().found.single().chapters.map { it.number })
     }
+
+    @Test fun anotherTranslationOfAReadChapterIsReadToo() = runBlocking {
+        val id = caughtUp()
+        site.list += Triple("/b/6", 6f, "B")
+        assertTrue(checker.check().found.isEmpty())
+        assertEquals(0, library.chaptersOnce(id).count { !it.read })
+    }
+
+    @Test fun aSecondTranslationIsToldAboutOnlyOnce() = runBlocking {
+        val id = caughtUp()
+        site.list += Triple("/7", 7f, "A")
+        assertEquals(1, checker.check().found.size)
+        site.list += Triple("/b/7", 7f, "B")
+        assertTrue(checker.check().found.isEmpty())
+        assertEquals("both can still be read", 2, library.chaptersOnce(id).count { !it.read })
+    }
+
+    @Test fun bothTranslationsAtOnceAreOnlyNewTogether() = runBlocking {
+        caughtUp()
+        site.list = site.list + Triple("/7", 7f, "A") + Triple("/b/7", 7f, "B")
+        assertEquals(1, checker.check().found.size)
+    }
+
+    @Test fun aNewSeasonThatCountsFromOneAgainIsStillNew() = runBlocking {
+        val id = caughtUp()
+        site.list += Triple("/season-2/1", 1f, "A")
+        assertEquals(1, checker.check().found.size)
+        assertEquals(1, library.chaptersOnce(id).count { !it.read })
+    }
 }

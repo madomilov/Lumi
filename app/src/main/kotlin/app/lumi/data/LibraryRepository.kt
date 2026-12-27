@@ -171,7 +171,8 @@ class LibraryRepository(
             latest = all.mapIndexed { i, c -> c.copy(position = i) }
         }
         val (known, new) = latest.partition { it.id != 0L }
-        val moved = new.map { c -> goneByNumber[c.number]?.let { c.takeOver(it) } ?: c }
+        val there = old.filter { it.number >= 0 && it.url in urls }.groupBy { it.number }
+        val moved = new.map { c -> goneByNumber[c.number]?.let { c.takeOver(it) } ?: c.asCopyOf(there[c.number].orEmpty()) }
         chapterDao.update(known.filter { it != byUrl[it.url] })
         val kept = orphans.mapTo(HashSet()) { it.id }
         chapterDao.delete(gone.filter { it.id !in kept }.map { it.id })
@@ -192,6 +193,13 @@ class LibraryRepository(
         val now = series.settled(chapterDao.unread(seriesId))
         if (now != series) seriesDao.update(now)
     }
+
+    /**
+     * A chapter that's here already from another translator isn't new, and it's read if that one is. From the same one, the
+     * number says less: some sites count from 1 again in every season.
+     */
+    private fun Chapter.asCopyOf(others: List<Chapter>) =
+        if (others.isEmpty() || others.any { it.scanlator == scanlator }) this else copy(read = others.any { it.read }, fresh = false)
 
     private fun Chapter.takeOver(old: Chapter) = copy(
         read = old.read, fresh = old.fresh, page = old.page, pageOffset = old.pageOffset,
