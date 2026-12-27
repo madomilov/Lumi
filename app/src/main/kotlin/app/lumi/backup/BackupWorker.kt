@@ -23,7 +23,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val parts = applicationContext.lumi
         parts.backups.save()
-        schedule(parts)
+        if (parts.settings.data.first().dailyBackup) schedule(parts, catchUp = false)
         return Result.success()
     }
 
@@ -37,8 +37,8 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
 
-        private suspend fun schedule(parts: AppParts) {
-            val next = nextBackup(ZonedDateTime.now(), parts.settings.data.first().lastBackupAt)
+        private suspend fun schedule(parts: AppParts, catchUp: Boolean = true) {
+            val next = nextBackup(ZonedDateTime.now(), parts.settings.data.first().lastBackupAt, catchUp = catchUp)
             // The next time is set by hand each day. Otherwise one late backup would make every later one late too.
             val work = PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS).setNextScheduleTimeOverride(next.toInstant().toEpochMilli()).build()
             WorkManager.getInstance(parts.app).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, work)
@@ -47,9 +47,9 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 }
 
 /** Three at night, or now if the phone was off last night. */
-internal fun nextBackup(now: ZonedDateTime, last: Long, zone: ZoneId = now.zone): ZonedDateTime {
+internal fun nextBackup(now: ZonedDateTime, last: Long, zone: ZoneId = now.zone, catchUp: Boolean = true): ZonedDateTime {
     val today = now.with(LocalTime.of(3, 0))
     val due = if (today.isAfter(now)) today.minusDays(1) else today
-    val missed = last > 0 && Instant.ofEpochMilli(last).atZone(zone).isBefore(due)
+    val missed = catchUp && last > 0 && Instant.ofEpochMilli(last).atZone(zone).isBefore(due)
     return if (missed) now else due.plusDays(1)
 }

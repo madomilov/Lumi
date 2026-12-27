@@ -21,6 +21,9 @@ class BackupRulesTest {
 
     @Test fun aMissedNightRunsRightAway() = assertEquals(at(10, 15), nextBackup(at(10, 15), at(8, 3, 5).toInstant().toEpochMilli()))
 
+    @Test fun afterARunItWaitsForTheNextNightEvenWhenOld() =
+        assertEquals(at(11, 3), nextBackup(at(10, 15), at(8, 3, 5).toInstant().toEpochMilli(), catchUp = false))
+
     @Test fun rightAfterABackupItWaitsForTheNextNight() = assertEquals(at(11, 3), nextBackup(at(10, 3, 6), at(10, 3, 5).toInstant().toEpochMilli()))
 
     @Test fun keepsTheNewestOfEachDayForSevenDays() {
