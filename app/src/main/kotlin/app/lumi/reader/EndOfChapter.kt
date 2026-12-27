@@ -52,7 +52,6 @@ import app.lumi.ui.components.Txt
 import app.lumi.ui.theme.Ink
 import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
-import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -98,7 +97,7 @@ private fun Newest(model: Reading<*>, section: OpenChapter, prefs: ReaderSetting
     val settings by parts.settings.data.collectAsStateWithLifecycle(null)
     val alerts = series.alerts && settings?.alerts != false
     val marinating = series.inLibrary && series.pace == Pace.Marinating && !series.ended
-    val finished = series.status == SManga.COMPLETED || series.status == SManga.PUBLISHING_FINISHED
+    val finished = series.ended
     val left = model.chapters.count { !it.read && it.id != section.chapter.id }
     var inked by remember { mutableStateOf(false) }
     LaunchedEffect(section.read, left) {

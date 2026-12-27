@@ -257,7 +257,7 @@ private fun About(card: SeriesCard, next: Chapter?) {
     val s = card.series
     val c = Lumi.colors
     val open = { shell.open(Screen.Series(s.id)) }
-    val done = s.fromFiles || s.status == SManga.COMPLETED || s.status == SManga.PUBLISHING_FINISHED
+    val done = s.fromFiles || s.ended
     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp)) {
         Column(Modifier.fillMaxWidth().tap(onClick = open)) {
             Txt(s.title, style = anek(27f, 800, 92f, 1.08f, -.01f), maxLines = 2)
@@ -291,7 +291,8 @@ private fun SmallBook(card: SeriesCard, modifier: Modifier, onOpen: () -> Unit, 
     val c = Lumi.colors
     val state = when {
         !card.caughtUp -> if (card.begun) "${card.unread} to read" else "Not started"
-        s.fromFiles || s.status == SManga.COMPLETED || s.status == SManga.PUBLISHING_FINISHED -> "Finished"
+        s.status == SManga.CANCELLED -> "Cancelled"
+        s.fromFiles || s.ended -> "Finished"
         else -> "Caught up"
     }
     val (leaving, gone) = leavingNow(s.id)
