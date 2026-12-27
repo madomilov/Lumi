@@ -216,4 +216,28 @@ class LibrarySafetyTest {
         assertEquals(1, checker.check().found.size)
         assertEquals(1, library.chaptersOnce(id).count { !it.read })
     }
+
+    @Test fun twoTranslationsCountAsOneChapterWhileMarinating() = runBlocking {
+        val id = caughtUp()
+        library.marinate(id, goal = 2)
+        site.list += Triple("/7", 7f, "A")
+        assertTrue(checker.check().ready.isEmpty())
+        site.list += Triple("/b/7", 7f, "B")
+        assertTrue(checker.check().ready.isEmpty())
+        assertTrue(db.series().get(id)!!.marinating)
+        site.list += Triple("/8", 8f, "A")
+        assertEquals(listOf(2), checker.check().ready.map { it.unread })
+    }
+
+    @Test fun twoTranslationsAreOneNewChapterInTheLibrary() = runBlocking {
+        caughtUp()
+        site.list = site.list + Triple("/7", 7f, "A") + Triple("/b/7", 7f, "B")
+        checker.check()
+        assertEquals(1 to 1, library.library().first().single().let { it.unread to it.fresh })
+    }
+
+    @Test fun chaptersWithoutANumberCountOneByOne() = runBlocking {
+        site.list = listOf(Triple("/x", -1f, "A"), Triple("/y", -1f, "A"), Triple("/1", 1f, "A"), Triple("/b/1", 1f, "B"))
+        assertEquals(3, db.chapters().unread(series()))
+    }
 }

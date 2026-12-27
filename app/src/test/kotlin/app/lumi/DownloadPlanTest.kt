@@ -71,5 +71,7 @@ class DownloadPlanTest {
         val new = listOf(chapter(57))
         assertEquals(Screen.Reader(57), alertFor(series, new, unread = 1).opens)
         assertEquals(Screen.Series(7), alertFor(series, new, unread = 4).opens)
+        // Two translations of the new one, and an older one that isn't read yet.
+        assertEquals(Screen.Series(7), alertFor(series, new + chapter(58, number = 57f), unread = 2).opens)
     }
 }

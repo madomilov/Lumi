@@ -48,7 +48,7 @@ fun alertFor(series: Series, chapters: List<Chapter>, unread: Int): Alert {
         else -> count(some.size, "new chapter")
     }
     // Someone who's behind would skip chapters, and be spoiled, if this opened the new one.
-    return Alert(series, text, if (unread <= chapters.size) Screen.Reader(some.first().id) else Screen.Series(series.id))
+    return Alert(series, text, if (unread <= some.size) Screen.Reader(some.first().id) else Screen.Series(series.id))
 }
 
 /** The one alert a marinating series gives. */

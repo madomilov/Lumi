@@ -28,10 +28,13 @@ abstract class LumiDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
 }
 
+/** The same chapter from two translators counts as one. Without a number, each is its own. */
+private const val ONE = "CASE WHEN c.number >= 0 THEN c.number ELSE -1 - c.id END"
+
 private const val CARD = """
     SELECT s.*,
-        (SELECT COUNT(*) FROM chapters c WHERE c.seriesId = s.id AND NOT c.read) AS unread,
-        (SELECT COUNT(*) FROM chapters c WHERE c.seriesId = s.id AND c.fresh AND NOT c.read) AS fresh,
+        (SELECT COUNT(DISTINCT $ONE) FROM chapters c WHERE c.seriesId = s.id AND NOT c.read) AS unread,
+        (SELECT COUNT(DISTINCT $ONE) FROM chapters c WHERE c.seriesId = s.id AND c.fresh AND NOT c.read) AS fresh,
         (SELECT COUNT(*) FROM chapters c WHERE c.seriesId = s.id) AS total,
         EXISTS (SELECT 1 FROM chapters c WHERE c.seriesId = s.id AND (c.read OR c.progress > 0)) AS begun
     FROM series s
@@ -164,7 +167,7 @@ interface ChapterDao {
     """)
     fun watchUnread(): Flow<List<Chapter>>
 
-    @Query("SELECT COUNT(*) FROM chapters WHERE seriesId = :seriesId AND NOT read")
+    @Query("SELECT COUNT(DISTINCT $ONE) FROM chapters c WHERE c.seriesId = :seriesId AND NOT c.read")
     suspend fun unread(seriesId: Long): Int
 
     /** Queues everything of a series that isn't on the phone yet. */
