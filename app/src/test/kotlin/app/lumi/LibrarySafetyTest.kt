@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -174,5 +175,16 @@ class LibrarySafetyTest {
         val now = library.chaptersOnce(id)
         assertEquals(4f, now.after(open)?.number)
         assertEquals(3f, now.before(open)?.number)
+    }
+
+    @Test fun aNewAddressIsNotANewChapter() = runBlocking {
+        caughtUp()
+        site.list += Triple("/7", 7f, "A")
+        assertEquals(listOf(7f), checker.check().found.single().chapters.map { it.number })
+        site.list = site.list.dropLast(1) + Triple("/moved/7", 7f, "A")
+        assertTrue(checker.check().found.isEmpty())
+        // The one after it is.
+        site.list += Triple("/8", 8f, "A")
+        assertEquals(listOf(8f), checker.check().found.single().chapters.map { it.number })
     }
 }

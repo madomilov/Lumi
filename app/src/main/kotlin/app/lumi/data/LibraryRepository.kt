@@ -182,7 +182,8 @@ class LibraryRepository(
             if (c.id > 0 && moveDownload(old, c)) chapterDao.setDownload(c.id, DownloadState.Done, old.bytes)
         }
         if (firstTime) return@withTransaction emptyList()
-        added.filter { it.id > 0 && it.fresh }
+        // One that only got another address was told about before, or will be.
+        added.filter { it.id > 0 && it.fresh && it.number !in goneByNumber }
     }
 
     /** Moves a marinating series to where it belongs, after its chapters changed. */
