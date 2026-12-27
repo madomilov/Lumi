@@ -198,7 +198,11 @@ class Downloads(
             tried += next.id
             val source = db.series().get(next.seriesId)?.sourceId ?: continue
             try {
-                load(next)
+                if (!load(next)) {
+                    // Deleted meanwhile. It can be wanted again already.
+                    tried -= next.id
+                    continue
+                }
                 strikes.remove(source)
                 _problems.update { it - next.seriesId }
                 // Text is small, so nothing else slows this down. Fifty chapters in a row would look like an attack.
@@ -224,15 +228,22 @@ class Downloads(
         return !later
     }
 
-    private suspend fun load(chapter: Chapter) {
+    /** @return false if the chapter was deleted while it was loading */
+    private suspend fun load(chapter: Chapter): Boolean {
         chapters.setDownload(chapter.id, DownloadState.Running)
+        // Whoever deletes it changes that, and then what's left of it can't count as the whole chapter.
+        suspend fun wanted() = chapters.get(chapter.id)?.download == DownloadState.Running
         _progress.update { it + (chapter.id to 0f) }
         try {
             val bytes = pages.download(chapter) { done -> _progress.update { it + (chapter.id to done) } }
-            chapters.setDownload(chapter.id, DownloadState.Done, bytes)
+            return db.withTransaction { wanted().also { if (it) chapters.setDownload(chapter.id, DownloadState.Done, bytes) } }.also { if (!it) pages.forget(chapter) }
         } catch (e: CancellationException) {
-            withContext(NonCancellable) { chapters.setDownload(chapter.id, DownloadState.Queued) }
+            withContext(NonCancellable) { db.withTransaction { if (wanted()) chapters.setDownload(chapter.id, DownloadState.Queued) } }
             throw e
+        } catch (e: Throwable) {
+            if (wanted()) throw e
+            pages.forget(chapter)
+            return false
         } finally {
             _progress.update { it - chapter.id }
         }

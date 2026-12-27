@@ -14,6 +14,10 @@ import app.lumi.lumi
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +37,7 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** What loads while downloads are paused. */
+/** What loads while downloads are paused, and what happens to a chapter that is deleted while it loads. */
 @RunWith(AndroidJUnit4::class)
 class PauseTest {
     private val app: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -51,7 +55,10 @@ class PauseTest {
         Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
     }.toByteArray()
 
-    private inner class Site : HttpSource() {
+    private inner class Site(val count: Int = 1) : HttpSource() {
+        /** The second page is asked for, and comes once [go] is done. */
+        val second = CompletableDeferred<Unit>()
+        val go = CompletableDeferred<Unit>()
         override val id = 99L
         override val name = "Site"
         override val lang = "en"
@@ -59,9 +66,10 @@ class PauseTest {
         override val baseUrl = "https://site.example"
         override fun headersBuilder() = Headers.Builder()
         override val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
+            if (chain.request().url.encodedPath == "/1.png") { second.complete(Unit); runBlocking { go.await() } }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_2).code(200).message("OK").body(validPng.toResponseBody("image/png".toMediaType())).build()
         }.build()
-        override suspend fun getPageList(chapter: SChapter) = listOf(Page(0, imageUrl = "$baseUrl/0.png"))
+        override suspend fun getPageList(chapter: SChapter) = List(count) { Page(it, imageUrl = "$baseUrl/$it.png") }
     }
 
     @After fun tidy() {
@@ -87,5 +95,30 @@ class PauseTest {
         settings.updateData { it.copy(downloadsPaused = false) }
         assertTrue(downloads.run(lastTry = false))
         assertEquals(List(3) { DownloadState.Done }, states())
+    }
+
+    @Test fun aChapterDeletedWhileItLoadsIsNotThereWithHalfItsPages() = runBlocking {
+        val site = Site(count = 2)
+        val sources = SourceManager(context, settings, scope, app.lumi.novels, files = site)
+        val pages = PageStore(context, db, sources::get, Turns()) { _, _ -> error("unused") }
+        val downloads = Downloads(context, db, pages, sources, settings, scope)
+        db.series().insert(Series(id = 1, sourceId = 99, url = "/s", title = "A", inLibrary = true))
+        db.chapters().insert(listOf(Chapter(id = 1, seriesId = 1, url = "/1", name = "Chapter 1", number = 1f)))
+        db.chapters().setDownloads(listOf(1), DownloadState.Queued)
+        val folder = pages.downloadFolder(db.chapters().get(1)!!)
+
+        val run = async { downloads.run(lastTry = false) }
+        withTimeout(10_000) { site.second.await(); while (File(folder, "0000").length() == 0L) delay(10) }
+        downloads.deleteAll(1)
+        site.go.complete(Unit)
+        assertTrue(run.await())
+        assertEquals(DownloadState.None, db.chapters().get(1)!!.download)
+        assertTrue("nothing of it is left", folder.listFiles().isNullOrEmpty())
+
+        // Wanted again, it's whole.
+        db.chapters().setDownloads(listOf(1), DownloadState.Queued)
+        assertTrue(downloads.run(lastTry = false))
+        assertEquals(DownloadState.Done, db.chapters().get(1)!!.download)
+        assertEquals(listOf("0000", "0001"), folder.list()!!.sorted())
     }
 }

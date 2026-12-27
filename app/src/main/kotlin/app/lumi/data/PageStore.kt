@@ -366,6 +366,9 @@ class PageStore(
         db.chapters().setDownload(chapter.id, state)
     }
 
+    /** Deletes what was loaded of a chapter that nobody wants any more. */
+    suspend fun forget(chapter: Chapter) = withContext(Dispatchers.IO) { downloadFolder(chapter).deleteRecursively() }
+
     /** Keeps the cache from growing forever: drops the chapters opened longest ago. */
     suspend fun trimCache(maxBytes: Long = 400L * 1024 * 1024) = withContext(Dispatchers.IO) {
         val folders = cache.listFiles().orEmpty().sortedByDescending { it.lastModified() }
