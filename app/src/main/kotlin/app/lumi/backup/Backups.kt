@@ -133,6 +133,7 @@ class Backups(
     private suspend fun replace(input: InputStream, back: List<Chapter>? = null): List<Chapter> {
         val folder = File(context.cacheDir, "restoring").apply { deleteRecursively(); mkdirs() }
         try {
+            var info: BackupInfo? = null
             var data: BackupData? = null
             val plugins = mutableListOf<File>()
             val looks = mutableListOf<File>()
@@ -140,6 +141,7 @@ class Backups(
                 ZipInputStream(input).use { zip ->
                     generateSequence { zip.nextEntry }.forEach { entry ->
                         when {
+                            entry.name == INFO -> info = json.decodeFromStream<BackupInfo>(zip)
                             entry.name == DATA -> data = json.decodeFromStream<BackupData>(zip)
                             // Only the last part of the name, so a file can't end up anywhere else.
                             entry.name.startsWith(SOURCES) -> File(folder, File(entry.name).name).also { f -> f.outputStream().use { zip.copyTo(it) }; plugins += f }
@@ -153,6 +155,8 @@ class Backups(
                 throw BadBackup("That backup is damaged.")
             }
             val new = data ?: throw BadBackup()
+            // A copy that broke off between two files looks whole otherwise, and the sources that aren't in it would go.
+            if (plugins.size < info?.sources.orEmpty().size) throw BadBackup("That backup is damaged.")
 
             looks.forEach(pictures::putBack)
             // Nothing may load meanwhile: it would write about its own chapter, under a number that belongs to another one by then.
