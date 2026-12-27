@@ -377,6 +377,9 @@ class Ahead(val current: Chapter?, val next: List<Chapter>) {
     val all: List<Chapter> get() = listOfNotNull(current) + next
 }
 
+/** How many chapters aren't read. Two translations of one count once, as everywhere. */
+fun List<Chapter>.unread(): Int = filter { !it.read }.distinctBy { if (it.number >= 0) it.number else it.id }.size
+
 /** [unread] are the unread chapters of one series in reading order, and [place] is where the user is. The same rule as [nextUp]. */
 fun ahead(unread: List<Chapter>, place: Int?, n: Int): Ahead {
     val from = if (place == null) 0 else unread.indexOfFirst { it.position >= place }.coerceAtLeast(0)

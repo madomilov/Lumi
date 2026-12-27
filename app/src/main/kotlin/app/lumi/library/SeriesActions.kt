@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.lumi.data.unread
 import app.lumi.AppParts
 import app.lumi.data.Chapter
 import app.lumi.data.DownloadState
@@ -99,7 +100,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
 
     /** Asks how many chapters to save up, and starts. */
     private fun marinate(s: Series, all: List<Chapter>, onPage: Boolean) {
-        val unread = all.count { !it.read }
+        val unread = all.unread()
         shell.showSheet {
             MarinateSheet(s, unread, all.daysBetween()) { goal ->
                 parts.scope.launch {
@@ -202,7 +203,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
         parts.scope.launch {
             val all = library.chaptersOnce(s.id)
             val next = all.nextUp()
-            val unread = all.count { !it.read }
+            val unread = all.unread()
             val here = all.filter { it.download == DownloadState.Done }
             val ahead = parts.settings.data.first().aheadOf(s)
             shell.showSheet {
@@ -256,7 +257,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
 
     /** The three dots on a series page. */
     fun seriesMenu(s: Series, all: List<Chapter>) = shell.showSheet {
-        val unread = all.count { !it.read }
+        val unread = all.unread()
         val bytes = all.filter { it.download == DownloadState.Done }.sumOf { it.bytes }
         SheetTitle(s.title)
         PlaceRows(s, all)

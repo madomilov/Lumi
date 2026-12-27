@@ -1,6 +1,7 @@
 package app.lumi.library
 
 import kotlinx.coroutines.flow.first
+import app.lumi.data.unread
 import app.lumi.downloads.connection
 import app.lumi.downloads.Connection
 import androidx.compose.foundation.background
@@ -92,7 +93,7 @@ private fun Shell.add(parts: AppParts, seriesId: Long, startAt: Chapter?, caught
         val novel = series?.novel == true
         // The library opens on the side it was added to.
         val s = parts.settings.updateData { it.copy(novels = novel) }
-        val left = parts.library.chaptersOnce(seriesId).count { !it.read }
+        val left = parts.library.chaptersOnce(seriesId).unread()
         val next = if (!novel) "The next chapters" else if (left >= s.keepAheadNovels) "The next ${s.keepAheadNovels} chapters" else "The chapters you have left"
         val net = connection(parts.app).first()
         say(

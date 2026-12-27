@@ -1,5 +1,6 @@
 package app.lumi.series
 
+import app.lumi.data.unread
 import app.lumi.library.rising
 import app.lumi.library.Soaked
 import app.lumi.data.Pace
@@ -143,7 +144,7 @@ fun SeriesScreen(seriesId: Long) {
     val act = remember(shell) { SeriesActions(parts, shell) }
     val entries by parts.sources.entries.collectAsStateWithLifecycle()
     val source = entries?.find { it.source.id == s.sourceId }
-    val unread = remember(list) { list.count { !it.read } }
+    val unread = remember(list) { list.unread() }
     val scroll = rememberLazyListState()
     val heroEnd = with(LocalDensity.current) { (HERO - SKEW).roundToPx() }
 
@@ -328,7 +329,7 @@ private fun ChaptersHead(s: Series, chapters: List<Chapter>, model: SeriesModel)
     ) {
         Column {
             Txt(if (chapters.isEmpty() && model.loading) "Chapters" else count(chapters.size, "chapter"), Modifier.semantics { heading() }, LumiType.heading)
-            val unread = chapters.count { !it.read }
+            val unread = chapters.unread()
             val small = when {
                 model.loading -> "Looking for new ones"
                 chapters.isEmpty() -> "None yet"
