@@ -633,6 +633,15 @@ class LibrarySafetyTest {
         assertEquals(halfway.take(3), after[1].kept().take(3))
     }
 
+    @Test fun whatOneTranslatorLeavesBehindGoesToTheOther() = runBlocking {
+        site.list = listOf(twice[0], twice[2])
+        val id = series()
+        library.savePlace(library.chaptersOnce(id).last(), page = 12, offset = .4f, progress = .6f)
+        site.list = listOf(Triple("/n/s1/a", 1f, "A"), Triple("/n/s1/b", 1f, "B"), Triple("/n/s2/b", 1f, "B"))
+        library.move(id, site, SManga.create().apply { url = "/moved"; title = "A" })
+        assertEquals(listOf(0, 0, 12), library.chaptersOnce(id).map { it.page })
+    }
+
     @Test fun aRequestedDownloadStaysWhenItWasReadAtTheOtherSourceToo() = runBlocking {
         val id = caughtUp()
         db.chapters().setDownloads(listOf(library.chaptersOnce(id).first().id), DownloadState.Done, asked = true)
@@ -654,5 +663,14 @@ class LibrarySafetyTest {
         assertEquals(library.chaptersOnce(id).first().id, library.idNow(one.id))
         library.replaced()
         assertEquals(one.id, library.idNow(one.id))
+    }
+
+    @Test fun aSeasonGoesOnAlsoWhenTheOtherTranslatorMovesMeanwhile() = runBlocking {
+        site.list = twice.take(3)
+        val id = series()
+        library.savePlace(library.chaptersOnce(id).last(), page = 12, offset = .4f, progress = .6f)
+        site.list = listOf(Triple("/n/s1/b", 1f, "B"), Triple("/n/s2/b", 1f, "B"))
+        assertTrue("it was there already", library.refresh(id).isEmpty())
+        assertEquals(listOf(0, 12), library.chaptersOnce(id).map { it.page })
     }
 }

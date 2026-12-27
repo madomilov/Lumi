@@ -176,12 +176,12 @@ class LibraryRepository(
         val place = latest.nth()
         val origins = latest.filter { it.id == 0L }.let { new ->
             val nth = new.nth()
-            val both = new.mapTo(HashSet()) { it.number to it.scanlator }
+            // Its own translator's, one after the other.
+            val own = new.associate { c -> c.url to goneByNumber[c.number].orEmpty().filter { it.scanlator == c.scanlator }.let { same -> same.at(c) { same.getOrNull(nth.getValue(c.url)) } } }
+            val claimed = own.values.flatMapTo(HashSet()) { all -> all.map { it.id } }
+            // Or what's left of the others, the same one of all with its number.
             new.associate { c ->
-                // Its own translator's, one after the other. Of the others, the same one of all with its number, unless they have their own.
-                val (same, others) = goneByNumber[c.number].orEmpty().partition { it.scanlator == c.scanlator }
-                c.url to if (same.isNotEmpty()) same.at(c) { same.getOrNull(nth.getValue(c.url)) }
-                else others.filter { it.number to it.scanlator !in both }.groupBy { it.scanlator }.values.flatMap { by -> by.at(c) { by.find { was[it.url] == place[c.url] } } }
+                c.url to own.getValue(c.url).ifEmpty { goneByNumber[c.number].orEmpty().filter { it.scanlator != c.scanlator && it.id !in claimed }.groupBy { it.scanlator }.values.flatMap { by -> by.at(c) { by.find { was[it.url] == place[c.url] } } } }
             }
         }
         // Downloaded chapters stay when the source drops them. Reading them still works. They keep their place in the list.
@@ -222,7 +222,7 @@ class LibraryRepository(
 
     /** Without a translator, the same number twice is the same chapter twice, so then any will do. */
     private fun List<Chapter>.at(new: Chapter, find: () -> Chapter?): List<Chapter> =
-        listOfNotNull(find() ?: last().takeIf { new.scanlator == null || it.scanlator == null })
+        listOfNotNull(find() ?: lastOrNull()?.takeIf { new.scanlator == null || it.scanlator == null })
 
     /** Moves a marinating series to where it belongs, after its chapters changed. */
     private suspend fun settle(seriesId: Long) {
