@@ -69,6 +69,11 @@ class Alerts(private val context: Context) {
     val allowed: Boolean
         get() = manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
+    /** After a restore, the numbers in them can belong to other series and chapters. */
+    fun clear() {
+        system.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach { manager.cancel(it.id) }
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun show(alerts: List<Alert>) {
         if (!allowed || alerts.isEmpty()) return

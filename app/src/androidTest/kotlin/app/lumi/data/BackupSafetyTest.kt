@@ -1,5 +1,12 @@
 package app.lumi.data
 
+import org.junit.Assume.assumeTrue
+import kotlinx.coroutines.flow.first
+import java.io.IOException
+import app.lumi.updates.Alert
+import app.lumi.ui.Screen
+import androidx.datastore.core.DataStore
+import android.app.NotificationManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -227,5 +234,63 @@ class BackupSafetyTest {
         val restored = db.chapters().get(1)!!
         assertEquals(DownloadState.None, restored.download)
         assertFalse(pages.downloadFolder(restored).exists())
+    }
+
+    /** A backup of a series B, with other settings. Its place is taken by a series A with a downloaded chapter afterwards. */
+    private suspend fun backupOfB(backups: Backups, pages: PageStore): Pair<ByteArray, File> {
+        db.series().insert(Series(id = 1, sourceId = 99, url = "/b", title = "B", inLibrary = true))
+        settings.updateData { it.copy(downloadsPaused = true) }
+        val saved = ByteArrayOutputStream().also { backups.write(it) }.toByteArray()
+        settings.updateData { it.copy(downloadsPaused = false) }
+        db.series().deleteAll()
+        return saved to downloaded(pages).second
+    }
+
+    @Test fun settingsThatCannotBeSavedKeepEverythingAsItWas() = runBlocking {
+        val full = object : DataStore<LumiSettings> by settings {
+            override suspend fun updateData(transform: suspend (LumiSettings) -> LumiSettings): LumiSettings {
+                if (transform(settings.data.first()).downloadsPaused) throw IOException("No room")
+                return settings.updateData(transform)
+            }
+        }
+        val sources = SourceManager(context, settings, scope, app.lumi.novels)
+        val pages = PageStore(context, db, sources::get, Turns()) { _, _ -> error("unused") }
+        val downloads = Downloads(context, db, pages, sources, settings, scope)
+        val (saved, file) = backupOfB(Backups(context, db, settings, sources, downloads, pictures), pages)
+
+        val error = runCatching { Backups(context, db, full, sources, downloads, pictures).restore(saved.inputStream()) }.exceptionOrNull()
+        assertEquals("No room", error?.message)
+        assertEquals("Here", db.series().get(1)!!.title)
+        assertEquals(DownloadState.Done, db.chapters().get(1)!!.download)
+        assertTrue(file.exists())
+    }
+
+    @Test fun aBackupThatEndsBeforeItsSourcesIsDamaged() = runBlocking {
+        val sources = SourceManager(context, settings, scope, app.lumi.novels)
+        sources.add(sources.inspect(InstrumentationRegistry.getInstrumentation().context.assets.open("lib14-debug.apk")))
+        val pages = PageStore(context, db, sources::get, Turns()) { _, _ -> error("unused") }
+        val backups = Backups(context, db, settings, sources, Downloads(context, db, pages, sources, settings, scope), pictures)
+        val (saved, file) = backupOfB(backups, pages)
+        // Right where the entry of the source begins, 30 bytes before its name.
+        val cut = saved.copyOf(saved.toString(Charsets.ISO_8859_1).indexOf("sources/") - 30)
+
+        assertEquals("That backup is damaged.", runCatching { backups.restore(cut.inputStream()) }.exceptionOrNull()?.message)
+        assertEquals("Here", db.series().get(1)!!.title)
+        assertEquals("the source stays", 1, sources.files().size)
+        assertTrue(file.exists())
+    }
+
+    @Test fun oldAlertsGoWithARestore() = runBlocking {
+        val alerts = app.lumi.alerts
+        assumeTrue("Notifications are blocked on this device", alerts.allowed)
+        val sources = SourceManager(context, settings, scope, app.lumi.novels)
+        val pages = PageStore(context, db, sources::get, Turns()) { _, _ -> error("unused") }
+        val backups = Backups(context, db, settings, sources, Downloads(context, db, pages, sources, settings, scope), pictures) { alerts.clear() }
+        val (saved, _) = backupOfB(backups, pages)
+        fun shown() = app.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == 9031 }
+        alerts.show(listOf(Alert(Series(id = 9031, sourceId = 99, url = "/a", title = "A"), "Chapter 1 is out", Screen.Reader(1))))
+        withTimeout(5_000) { while (!shown()) delay(50) }
+        backups.restore(saved.inputStream())
+        withTimeout(5_000) { while (shown()) delay(50) }
     }
 }

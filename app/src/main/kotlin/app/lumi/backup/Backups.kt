@@ -2,7 +2,6 @@ package app.lumi.backup
 
 import app.lumi.data.OwnPictures
 import app.lumi.data.ReadingNote
-import app.lumi.data.ReadingNotes
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -74,7 +73,8 @@ class Backups(
     private val sources: SourceManager,
     private val downloads: Downloads,
     private val pictures: OwnPictures,
-    private val reading: ReadingNotes? = null,
+    /** Whatever still holds on to numbers of series, chapters or notes has to let go. */
+    private val onReplaced: () -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Mutex()
@@ -163,6 +163,7 @@ class Backups(
             return downloads.whileStill {
                 val had = db.chapters().touched()
                 swap(new, plugins)
+                onReplaced()
                 // Chapters get the numbers from the backup, so anything stored under the old ones has to go. Only now, because
                 // until here everything can still stay as it was.
                 if (back == null) downloads.setAside() else downloads.putBack(back)
@@ -184,7 +185,6 @@ class Backups(
                 new.searches.forEach { db.searches().save(it) }
                 new.notes?.let { notes ->
                     db.notes().clear()
-                    reading?.replaced()
                     notes.chunked(500).forEach { db.notes().insertAll(it) }
                 }
                 // Before the sources, because many read their settings only once, when they start.
