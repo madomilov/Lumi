@@ -86,6 +86,9 @@ class LibraryRepository(
     /** The number an entry has since its source gave it another address. An open chapter still has the old one. */
     fun idNow(id: Long): Long = generateSequence(id) { movedTo[it] }.last()
 
+    /** After a restore, the numbers belong to other entries. */
+    fun replaced() = movedTo.clear()
+
     /** The entry of a chapter that was open while its source gave it another address, or any other that may stand in for it. */
     private fun List<Chapter>.nowOf(chapter: Chapter): Chapter? = idNow(chapter.id).let { id -> find { it.id == id && it.number == chapter.number } } ?: standIn(chapter)
 
@@ -203,7 +206,7 @@ class LibraryRepository(
         chapterDao.delete(gone.filter { it.id !in kept }.map { it.id })
         val ids = chapterDao.insert(moved)
         val added = moved.zip(ids) { c, id -> c.copy(id = id) }
-        for (c in added.filter { it.id > 0 }) for (o in origins.getValue(c.url)) movedTo.putIfAbsent(o.id, c.id)
+        for (c in added.asReversed().filter { it.id > 0 }) for (o in origins.getValue(c.url)) movedTo[o.id] = c.id
         val away = HashSet<Long>()
         for (c in added.filter { it.id > 0 }) {
             val old = origins.getValue(c.url).find { it.download == DownloadState.Done && it.id !in away } ?: continue

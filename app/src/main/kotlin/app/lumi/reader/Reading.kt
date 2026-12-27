@@ -192,7 +192,7 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
     /** The number an open chapter has by now. It changes when its source gives the chapter another address. */
     fun idOf(chapter: Chapter): Long = chapters.now(here(chapter))?.id ?: chapter.id
 
-    private fun here(chapter: Chapter): Chapter = parts.library.idNow(chapter.id).let { id -> chapters.find { it.id == id } } ?: chapter
+    private fun here(chapter: Chapter): Chapter = chapters.find { it.id == chapter.id } ?: parts.library.idNow(chapter.id).let { id -> chapters.find { it.id == id } } ?: chapter
 
     /** Opens a chapter: scrolls to it if it's in the strip, adds it if it comes right after, or starts the strip again. */
     fun show(chapter: Chapter) {

@@ -632,4 +632,14 @@ class LibrarySafetyTest {
         assertEquals(listOf(true, false), after.map { it.read })
         assertEquals(halfway.take(3), after[1].kept().take(3))
     }
+
+    @Test fun afterARestoreNothingIsKnownAboutOldAddresses() = runBlocking {
+        val id = series()
+        val one = library.chaptersOnce(id).first()
+        site.list = site.list.map { it.copy(first = "/new" + it.first) }
+        library.refresh(id)
+        assertEquals(library.chaptersOnce(id).first().id, library.idNow(one.id))
+        library.replaced()
+        assertEquals(one.id, library.idNow(one.id))
+    }
 }
