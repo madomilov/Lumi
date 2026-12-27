@@ -76,10 +76,10 @@ class LibraryRepository(
         return if (quiet) turns.later(source, answer) else turns.now(source, answer)
     }
 
-    /** Like [refresh], but does nothing when that was just done. */
+    /** Like [refresh], but does nothing when that was just done. For one that was put away since, it's done again, so that [checkedBefore] can tell what's new. */
     suspend fun refreshIfOld(seriesId: Long) {
-        val checked = seriesDao.get(seriesId)?.checkedAt ?: return
-        if (System.currentTimeMillis() - checked !in 0..JUST_NOW) refresh(seriesId)
+        val series = seriesDao.get(seriesId) ?: return
+        if (series.later && series.checkedAt <= series.addedAt || System.currentTimeMillis() - series.checkedAt !in 0..JUST_NOW) refresh(seriesId)
     }
 
     private fun startLoading(seriesId: Long): Deferred<List<Chapter>> {

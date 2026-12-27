@@ -539,4 +539,17 @@ class LibrarySafetyTest {
         assertEquals(listOf(true, false), after.map { it.read })
         assertEquals(listOf<List<Any>>(listOf(0, 0f, 0f, DownloadState.None), halfway), after.map { it.kept() })
     }
+
+    /** Its page, Read later, and the library after all, within a minute. */
+    @Test fun aQuickChangeOfMindDoesNotMissTheNextChapter() = runBlocking {
+        val id = library.open(Series(sourceId = site.id, url = "/quick", title = "Quick"))
+        library.refreshIfOld(id)
+        delay(5)
+        library.saveForLater(id)
+        delay(5)
+        library.refreshIfOld(id)
+        library.add(id)
+        site.list += Triple("/7", 7f, "A")
+        assertEquals(listOf(7f), checker.check { }.found.singleOrNull()?.chapters?.map { it.number })
+    }
 }
