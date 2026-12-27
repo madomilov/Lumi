@@ -181,6 +181,7 @@ class LibraryRepository(
             return if (same.size > 1) listOf(same.getOrElse(alike.getValue(number to scanlator).indexOfFirst { it.url == url }) { same.last() }) else same.ifEmpty { all }
         }
         val moved = new.map { c -> c.origin().let { if (it.isEmpty()) c.asCopyOf(there[c.number].orEmpty()) else c.takeOver(it) } }
+            .let { all -> all.mapIndexed { i, c -> if (c.fresh && all.take(i).any { it.fresh && it.number >= 0 && it.number == c.number && it.scanlator != c.scanlator }) c.copy(fresh = false) else c } }
         chapterDao.update(known.filter { it != byUrl[it.url] })
         val kept = orphans.mapTo(HashSet()) { it.id }
         chapterDao.delete(gone.filter { it.id !in kept }.map { it.id })
