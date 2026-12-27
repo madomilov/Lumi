@@ -61,18 +61,21 @@ class MainActivity : ComponentActivity() {
     private fun placeIn(intent: Intent): Screen? = when {
         intent.hasExtra(CHAPTER) -> Screen.Reader(intent.getLongExtra(CHAPTER, 0))
         intent.hasExtra(SERIES) -> Screen.Series(intent.getLongExtra(SERIES, 0))
+        intent.hasExtra(LIBRARY) -> Screen.Library
         else -> null
     }
 
     companion object {
         private const val CHAPTER = "chapter"
         private const val SERIES = "series"
+        private const val LIBRARY = "library"
 
         /** For alerts. */
         fun opening(context: Context, screen: Screen): Intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).apply {
                 if (screen is Screen.Reader) putExtra(CHAPTER, screen.chapterId)
                 if (screen is Screen.Series) putExtra(SERIES, screen.id)
+                if (screen == Screen.Library) putExtra(LIBRARY, true)
             }
     }
 }

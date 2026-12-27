@@ -292,6 +292,7 @@ fun LumiRoot(goTo: MutableStateFlow<Screen?> = MutableStateFlow(null), nav: NavH
     LaunchedEffect(place) {
         val to = place ?: return@LaunchedEffect
         goTo.value = null
+        if (to == Screen.Library) return@LaunchedEffect shell.backToLibrary()
         // From one open chapter to another there's nothing to go back to in between.
         if (nav.currentDestination?.hasRoute(Screen.Reader::class) == true) shell.swap(to) else shell.open(to)
     }
