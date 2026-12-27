@@ -109,9 +109,9 @@ class PageStore(
             // Something got lost on the phone. The source says how many pages there are, and has the missing ones.
             if (!isWhole(chapter, files)) {
                 try {
-                    val pages = fetchable(chapter, downloadFolder(chapter))
-                    // All there after all, since the missing ones were loaded again. They can have another size than before.
-                    if (pages.all { it.state.value is PageState.Ready }) resized(chapter) { downloaded(chapter).sumOf { it.length() } }
+                    val pages = fetchable(chapter, downloadFolder(chapter)) { count -> resized(chapter, count) }
+                    // All there after all.
+                    if (pages.all { it.state.value is PageState.Ready }) resized(chapter, pages.size)
                     return@withContext ChapterPages(chapter, pages, onPhone = false)
                 } catch (e: CancellationException) {
                     throw e
@@ -122,7 +122,7 @@ class PageStore(
             val here = files.filter { it.length() > 0 }.associateBy { it.name.toIntOrNull() ?: -1 }
             val last = here.keys.maxOrNull() ?: -1
             // Nothing says how many pages there were. If none is missing in between, it's at least the last one.
-            val cut = here.size == last + 1 && files.sumOf { it.length() } < chapter.bytes
+            val cut = here.size == last + 1 && files.sumOf { it.length() } < chapter.bytes && here.values.all(::isImage)
             val pages = List(if (cut) last + 2 else last + 1) { i ->
                 val file = here[i] ?: File(downloadFolder(chapter), name(i))
                 ChapterPage(i, if (i in here) PageState.Ready(file) else PageState.Failed("It's missing on this phone.")) { report -> file.also { again(chapter, i, it, report) } }
@@ -141,16 +141,21 @@ class PageStore(
     /** Loads one page of a downloaded chapter again, because its file is damaged or gone. */
     private suspend fun again(chapter: Chapter, index: Int, file: File, report: (Float?) -> Unit) {
         val source = db.series().get(chapter.seriesId)?.let { sourceOf(it.sourceId) } ?: throw SourceMissing()
-        val before = file.length()
-        turns.now(source.id) {
-            val page = source.getPageList(chapter.toSource()).getOrNull(index) ?: throw IOException("The source doesn't have this page any more.")
-            fetch(source as? HttpSource, page, file, report)
+        val count = turns.now(source.id) {
+            val list = source.getPageList(chapter.toSource())
+            fetch(source as? HttpSource, list.getOrNull(index) ?: throw IOException("The source doesn't have this page any more."), file, report)
+            list.size
         }
-        if (before > 0) resized(chapter) { it - before + file.length() }
+        resized(chapter, count)
     }
 
-    private suspend fun resized(chapter: Chapter, size: (before: Long) -> Long) = db.withTransaction {
-        db.chapters().get(chapter.id)?.takeIf { it.download == DownloadState.Done }?.let { db.chapters().setDownload(it.id, DownloadState.Done, size(it.bytes)) }
+    /** Notes how big a downloaded chapter is after a page of it was loaded again, which can have another size than before. [count] is how many pages it has. */
+    private suspend fun resized(chapter: Chapter, count: Int) = db.withTransaction {
+        val now = db.chapters().get(chapter.id)?.takeIf { it.download == DownloadState.Done } ?: return@withTransaction
+        val sizes = List(count) { File(downloadFolder(chapter), name(it)).length() }
+        // While some are still missing, it has to stay bigger than what's here. That's how they are missed without internet.
+        val bytes = if (sizes.all { it > 0 }) sizes.sum() else maxOf(now.bytes, sizes.sum() + 1)
+        if (bytes != now.bytes) db.chapters().setDownload(now.id, DownloadState.Done, bytes)
     }
 
     /** The text of a novel's chapter: from the phone if it's there, and otherwise from its source. */
@@ -205,15 +210,16 @@ class PageStore(
     }
 
     /** The pages of a chapter as they come from the source, saved into [folder]. */
-    suspend fun fetchable(chapter: Chapter, folder: File): List<ChapterPage> {
+    suspend fun fetchable(chapter: Chapter, folder: File, loaded: suspend (count: Int) -> Unit = {}): List<ChapterPage> {
         val series = db.series().get(chapter.seriesId) ?: throw IOException("This series is gone.")
         val source = sourceOf(series.sourceId) ?: throw SourceMissing()
         val list = turns.now(source.id) { source.getPageList(chapter.toSource()) }
         if (list.isEmpty()) throw IOException("The source has no pages for this chapter.")
         return list.mapIndexed { i, page ->
-            val file = File(folder, "%04d".format(i))
+            val file = File(folder, name(i))
             ChapterPage(i, if (file.length() > 0) PageState.Ready(file) else PageState.Waiting) { report ->
                 turns.now(source.id) { fetch(source as? HttpSource, page, file, report) }
+                loaded(list.size)
                 file
             }
         }

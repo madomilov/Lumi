@@ -117,8 +117,8 @@ class DamagedPagesTest {
         fun file(page: Int) = File(folder, "000$page")
     }
 
-    private suspend fun onPhone(): OnPhone {
-        val source = FlakyImageSource(validPng).apply { returnHtml = false; count = 5 }
+    private suspend fun onPhone(first: ByteArray = validPng): OnPhone {
+        val source = FlakyImageSource(first).apply { returnHtml = false; count = 5 }
         val pages = PageStore(app, db, { source }, Turns()) { _, _ -> error("unused") }
         val chapter = seedChapter()
         db.chapters().setDownload(chapter.id, DownloadState.Done, pages.download(chapter) {})
@@ -180,6 +180,51 @@ class DamagedPagesTest {
         it.source.lists = 0
         assertTrue(it.pages.open(it.chapter.id).onPhone)
         assertEquals("nothing is missing", 0, it.source.lists)
+    }
+
+    private suspend fun OnPhone.withoutInternet(): List<PageState> {
+        source.offline = true
+        return pages.open(chapter.id).also { assertTrue(it.onPhone) }.pages.map { it.state.value }
+    }
+
+    @Test fun aPageThatGotShorterIsLoadedAgainWithoutAnExtraOne() = runBlocking {
+        val it = onPhone()
+        it.source.offline = true
+        it.file(2).writeText("not a page")
+        val page = it.pages.open(it.chapter.id).also { open -> assertEquals(5, open.pages.size) }.pages[2]
+        page.broken(IOException("It isn't an image that Lumi can open."))
+        it.source.offline = false
+        page.load()
+        assertEquals(5, it.withoutInternet().count { p -> p is PageState.Ready })
+    }
+
+    @Test fun aLostPageThatComesBackSmallerLeavesNoExtraOne() = runBlocking {
+        for (offline in listOf(true, false)) {
+            db.series().deleteAll()
+            val it = onPhone(first = otherPng)
+            it.source.offline = offline
+            it.file(2).delete()
+            val page = it.pages.open(it.chapter.id).pages[2]
+            it.source.offline = false
+            it.source.png = validPng
+            page.load()
+            val states = it.withoutInternet()
+            assertEquals("opened without internet: $offline", listOf(5, 5), listOf(states.size, states.count { p -> p is PageState.Ready }))
+        }
+    }
+
+    @Test fun aBiggerPageDoesNotHideThatTheLastOneIsLost() = runBlocking {
+        val it = onPhone()
+        it.source.offline = true
+        it.file(2).delete()
+        it.file(4).delete()
+        val page = it.pages.open(it.chapter.id).pages[2]
+        it.source.offline = false
+        it.source.png = otherPng + ByteArray(1000)
+        page.load()
+        val states = it.withoutInternet()
+        assertEquals(5, states.size)
+        assertTrue(states.last() is PageState.Failed)
     }
 
     @Test fun aLostPageThatComesBackInAnotherSizeIsFine() = runBlocking {
