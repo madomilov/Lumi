@@ -57,11 +57,11 @@ fun readyAlert(series: Series, unread: Int) =
 
 /** Notifications about new chapters. */
 class Alerts(private val context: Context) {
+    private val system = context.getSystemService(NotificationManager::class.java)
     private val manager = NotificationManagerCompat.from(context)
 
     init {
-        context.getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "New chapters", NotificationManager.IMPORTANCE_DEFAULT))
+        system.createNotificationChannel(NotificationChannel(CHANNEL, "New chapters", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     /** False when Android blocks them, for the whole app or only for new chapters. */
@@ -71,20 +71,28 @@ class Alerts(private val context: Context) {
     @SuppressLint("MissingPermission")
     suspend fun show(alerts: List<Alert>) {
         if (!allowed || alerts.isEmpty()) return
-        for (a in alerts) manager.notify(a.series.id.toInt(), notification(a, group = alerts.size > 1))
-        if (alerts.size > 1) {
+        val titles = LinkedHashMap<Int, String>()
+        system.activeNotifications.filter { it.id != SUMMARY && it.notification.channelId == CHANNEL }
+            .forEach { n -> n.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.let { titles[n.id] = it } }
+        for (a in alerts) {
+            titles[a.series.id.toInt()] = a.series.title
+            manager.notify(a.series.id.toInt(), notification(a))
+        }
+        if (titles.size > 1) {
             val all = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_alert)
-                .setContentTitle("New chapters in ${alerts.size} series").setContentText(alerts.joinToString { it.series.title })
+                .setContentTitle("New chapters in ${titles.size} series").setContentText(titles.values.joinToString())
                 .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true).setContentIntent(opening(Screen.Library, 0)).build()
             manager.notify(SUMMARY, all)
+        } else {
+            manager.cancel(SUMMARY)
         }
     }
 
-    private suspend fun notification(a: Alert, group: Boolean): Notification =
+    private suspend fun notification(a: Alert): Notification =
         NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_alert).setColor(0xFF2B7FA3.toInt())
             .setContentTitle(a.series.title).setContentText(a.text).setLargeIcon(cover(a.series))
             .setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_SOCIAL).setContentIntent(opening(a.opens, a.series.id.toInt()))
-            .apply { if (group) setGroup(GROUP) }.build()
+            .setGroup(GROUP).build()
 
     /** The upper part of the cover as a square, because that's where the faces are. */
     private suspend fun cover(s: Series): Bitmap? {
