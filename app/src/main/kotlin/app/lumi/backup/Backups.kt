@@ -319,7 +319,7 @@ class Backups(
 
         /** From files with the newest first: everything but the newest of each of the last [KEEP] days that have one. */
         internal fun <T> tooMany(files: List<Pair<String, T>>, just: String? = null): List<T> {
-            val keep = files.groupBy { it.first.substring(5, 15) }.toSortedMap(reverseOrder()).values.take(KEEP).map { it.first() }.toSet()
+            val keep = files.groupBy { it.first.substring(5, 15) }.toSortedMap(reverseOrder()).values.take(KEEP).map { day -> day.find { it.first == just } ?: day.first() }.toSet()
             return files.filter { it !in keep && it.first != just }.map { it.second }
         }
 

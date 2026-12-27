@@ -49,4 +49,11 @@ class BackupRulesTest {
         val gone = Backups.tooMany(files, just = file(2, "02.10.00").first)
         assertTrue("$gone", file(2, "02.10.00").second !in gone)
     }
+
+    @Test fun theNewestOfThatNightStaysTheNextDayToo() {
+        val (old, new) = listOf(file(2, "02.50.00"), file(2, "02.10.00"))
+        val left = listOf(old, new).filter { it.second !in Backups.tooMany(listOf(old, new), just = new.first) }
+        val next = file(3, "03.00.00")
+        assertTrue(new.second !in Backups.tooMany(listOf(next) + left, just = next.first))
+    }
 }
