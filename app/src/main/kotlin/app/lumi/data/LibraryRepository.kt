@@ -278,14 +278,23 @@ class LibraryRepository(
         if (update.chapters.isEmpty()) throw java.io.IOException("It has no chapters there.")
         db.withTransaction {
             val series = stillThere(before) ?: return@withTransaction
-            val copy = seriesDao.get(source.id, found.url)
-            if (copy != null && copy.id != seriesId) {
+            val copy = seriesDao.get(source.id, found.url)?.takeIf { it.id != seriesId }
+            val tried = copy?.let { chapterDao.of(it.id) }.orEmpty().filter { it.read || it.started }
+            if (copy != null) {
                 check(!copy.inLibrary) { "The copy from ${source.name} is already in your library." }
                 seriesDao.delete(copy.id)
             }
             val moved = series.copy(sourceId = source.id, url = found.url)
             seriesDao.update(moved)
             merge(moved, update.manga, update.chapters, sameSource = false)
+            // Someone may have read on there before, without adding it.
+            val now = chapterDao.of(seriesId)
+            for (t in tried) {
+                val c = now.find { it.url == t.url } ?: now.standIn(t) ?: continue
+                if (t.read) chapterDao.markRead(listOf(c.id))
+                else if (!c.read && (!c.started || t.readAt > c.readAt)) chapterDao.setPlace(c.id, t.page, t.pageOffset, t.progress, t.readAt)
+            }
+            settle(seriesId)
         }
     }
 

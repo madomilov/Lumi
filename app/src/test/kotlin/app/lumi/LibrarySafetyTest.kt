@@ -552,4 +552,20 @@ class LibrarySafetyTest {
         site.list += Triple("/7", 7f, "A")
         assertEquals(listOf(7f), checker.check { }.found.singleOrNull()?.chapters?.map { it.number })
     }
+
+    @Test fun whatWasReadAtTheOtherSourceIsKeptToo() = runBlocking {
+        val id = series()
+        library.markRead(library.chaptersOnce(id).take(1))
+        val there = SManga.create().apply { url = "/there"; title = "A" }
+        site.list = (1..6).map { Triple("/there/$it", it.toFloat(), "B") }
+        val tried = library.open(site, there)
+        library.refresh(tried)
+        val (_, two, three) = library.chaptersOnce(tried)
+        library.markRead(listOf(two))
+        library.savePlace(three, page = 12, offset = .4f, progress = .6f)
+        library.move(id, site, there)
+        val after = library.chaptersOnce(id)
+        assertEquals(listOf(true, true, false, false, false, false), after.map { it.read })
+        assertEquals(halfway.take(3), after[2].kept().take(3))
+    }
 }
