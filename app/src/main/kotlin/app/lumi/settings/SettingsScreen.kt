@@ -143,7 +143,15 @@ fun SettingsScreen() {
             }
         }) { Icon(Icons.Folder) }
         Row2("Back up now", "Last backup: ${if (s.lastBackupAt > 0) Backups.day(s.lastBackupAt) else "Not yet"}", onClick = {
-            parts.scope.launch { shell.say(if (parts.backups.save()) "Backed up to $folder." else "The backup didn't work.") }
+            parts.scope.launch {
+                shell.say(
+                    when {
+                        parts.backups.nothingToSave() -> "Your library is empty, so there's nothing to back up."
+                        parts.backups.save() -> "Backed up to $folder."
+                        else -> "The backup didn't work."
+                    },
+                )
+            }
         })
         Row2("Restore from a backup", "Library, reading progress and settings", onClick = restore) { Icon(Icons.Next) }
 

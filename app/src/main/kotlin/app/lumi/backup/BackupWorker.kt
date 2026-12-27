@@ -22,8 +22,7 @@ import java.util.concurrent.TimeUnit
 class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val parts = applicationContext.lumi
-        // An empty library would push out the good backups.
-        if (parts.database.series().libraryOnce().isNotEmpty()) parts.backups.save()
+        parts.backups.save()
         schedule(parts)
         return Result.success()
     }

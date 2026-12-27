@@ -3,6 +3,7 @@ package app.lumi.data
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.datastore.core.DataStoreFactory
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -62,6 +64,7 @@ class BackupSafetyTest {
     private val db = Room.inMemoryDatabaseBuilder(app, LumiDatabase::class.java).build()
     private val settings = DataStoreFactory.create(LumiSettingsSerializer, scope = scope) { File(root, "settings.json") }
     private val pictures = OwnPictures(context)
+    private val createdUris = mutableSetOf<Uri>()
 
     private val validPng: ByteArray = ByteArrayOutputStream().also { out ->
         Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -91,9 +94,34 @@ class BackupSafetyTest {
     }
 
     @After fun tidy() {
+        createdUris.forEach { runCatching { app.contentResolver.delete(it, null, null) } }
         scope.cancel()
         db.close()
         root.deleteRecursively()
+    }
+
+    @Test fun anEmptyLibraryNeverReplacesTodaysBackup() = runBlocking {
+        val sources = SourceManager(context, settings, scope, app.lumi.novels)
+        val pages = PageStore(context, db, sources::get, Turns()) { _, _ -> error("unused") }
+        val downloads = Downloads(context, db, pages, sources, settings, scope)
+        val backups = Backups(context, db, settings, sources, downloads, pictures)
+
+        val beforeUris = backups.saved().mapTo(HashSet()) { it.uri }
+        try {
+            db.series().insert(Series(id = 7, sourceId = 99, url = "/s", title = "Keep Me", inLibrary = true))
+            assertTrue("initial save should succeed", backups.save())
+            // File names go by the second.
+            delay(1_100)
+
+            db.series().deleteAll()
+            val savedEmpty = backups.save()
+
+            val after = backups.saved().filter { it.uri !in beforeUris }
+            assertFalse("saving an empty library should be refused", savedEmpty)
+            assertTrue("today's valid 1-series backup must not be pruned by an empty backup", after.any { it.info.series == 1 })
+        } finally {
+            backups.saved().map { it.uri }.filter { it !in beforeUris }.let(createdUris::addAll)
+        }
     }
 
     /** A series with one downloaded chapter. */

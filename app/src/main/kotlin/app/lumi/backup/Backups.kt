@@ -205,8 +205,12 @@ class Backups(
         settings.updateData { it.copy(backupFolder = tree?.toString(), backupProblem = null) }
     }
 
-    /** Saves a backup in the folder and keeps the last [KEEP], one for each day. Settings remember how it went. */
+    /** An empty library is never backed up, because that would push out the good backups. */
+    suspend fun nothingToSave(): Boolean = db.series().libraryOnce().isEmpty()
+
+    /** Saves a backup in the folder and keeps the last [KEEP], one for each day. Settings remember how it went. False if it didn't work, or if there's [nothingToSave]. */
     suspend fun save(): Boolean = lock.withLock {
+        if (nothingToSave()) return@withLock false
         withContext(Dispatchers.IO) {
             val problem = try {
                 val temp = File(context.cacheDir, "backup.zip")
