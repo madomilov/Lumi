@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -65,6 +66,7 @@ import app.lumi.engine.SourceEntry
 import app.lumi.library.SeriesActions
 import app.lumi.library.Shade
 import app.lumi.library.askWhereYouAre
+import app.lumi.library.saveForLater
 import app.lumi.lumi
 import app.lumi.novels.GoToChapter
 import app.lumi.novels.MANY_CHAPTERS
@@ -166,7 +168,11 @@ fun SeriesScreen(seriesId: Long) {
                         if (!missing) ReadButton(list, model.loading) { shell.open(Screen.Reader(it.id)) }
                         Toggles(s, act, addFile.takeIf { !missing })
                     } else if (!missing) {
-                        SlantButton("Add to library", { shell.askWhereYouAre(parts, s.id) }, Modifier.fillMaxWidth(), icon = Icons.Plus)
+                        // Below each other with large letters.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SlantButton("Add to library", { shell.askWhereYouAre(parts, s.id) }, Modifier.weight(1.25f))
+                            SlantButton("Read later", { shell.saveForLater(parts, s.id) }, Modifier.weight(1f), kind = ButtonKind.Soft)
+                        }
                         val first = list.nextUp() ?: list.firstOrNull()
                         if (first != null) {
                             val again = if (first.started) "Continue ${first.short}" else if (first === list.first()) "Read ${first.short} first" else "Read ${first.short}"
@@ -204,7 +210,7 @@ fun SeriesScreen(seriesId: Long) {
                     val book = c.book
                     if (book != null && book != shown.getOrNull(i - 1)?.book) Txt("Book $book", Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 4.dp).semantics { heading() }, anek(17f, 750))
                 }
-                ChapterRow(c, { shell.open(Screen.Reader(c.id)) }, { act.chapterMenu(c, first = c.position == 0, s.inLibrary && !s.dropped, ownFile = s.fromFiles) }, dated = !s.fromFiles)
+                ChapterRow(c, { shell.open(Screen.Reader(c.id)) }, { act.chapterMenu(c, first = c.position == 0, s.inLibrary && !s.resting, ownFile = s.fromFiles) }, dated = !s.fromFiles)
             }
             item { Box(Modifier.buttonRoom().height(30.dp)) }
         }
@@ -212,14 +218,17 @@ fun SeriesScreen(seriesId: Long) {
     }
 }
 
-/** The switches below the main button. Novels have no pin, because their chapters stay anyway. */
+/** The switches below the main button. Novels have no pin, because their chapters stay anyway, and neither has what doesn't download. */
 @Composable
 private fun Toggles(s: Series, act: SeriesActions, onNext: (() -> Unit)?) = Row(
     Modifier.fillMaxWidth().padding(bottom = 18.dp).height(IntrinsicSize.Max),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {
-    Toggle(Icons.Check, "In library", true, Modifier.weight(1f)) { act.remove(s) }
-    if (!s.novel && !s.dropped) Toggle(Icons.Pin, if (s.pinned) "Pinned" else "Pin", s.pinned, Modifier.weight(1f)) { act.pin(s) }
+    if (s.later) {
+        Toggle(Icons.Bookmark, "Read later", true, Modifier.weight(1f)) { act.remove(s) }
+        Toggle(Icons.Plus, "Add to library", false, Modifier.weight(1f)) { act.add(s) }
+    } else Toggle(Icons.Check, "In library", true, Modifier.weight(1f)) { act.remove(s) }
+    if (!s.novel && !s.resting) Toggle(Icons.Pin, if (s.pinned) "Pinned" else "Pin", s.pinned, Modifier.weight(1f)) { act.pin(s) }
     if (onNext != null) Toggle(Icons.Plus, "Add the next book", false, Modifier.weight(1f)) { onNext() }
     // The others stay quiet, whatever this says.
     else if (!s.fromFiles && s.pace == Pace.Following) Toggle(Icons.Bell, if (s.alerts) "Alerts on" else "Alerts off", s.alerts, Modifier.weight(1f)) { act.alerts(s) }
@@ -324,6 +333,7 @@ private fun ChaptersHead(s: Series, chapters: List<Chapter>, model: SeriesModel)
                 model.loading -> "Looking for new ones"
                 chapters.isEmpty() -> "None yet"
                 !s.inLibrary -> "Not in your library"
+                s.later -> "Saved for later"
                 unread == 0 -> "All read"
                 else -> "$unread to read"
             }

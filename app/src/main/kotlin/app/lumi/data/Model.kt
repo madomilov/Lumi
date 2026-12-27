@@ -62,10 +62,14 @@ data class Series(
     @ColumnInfo(defaultValue = "0") val droppedAt: Long = 0,
 ) {
     val dropped: Boolean get() = pace == Pace.Dropped
+    /** Saved to read later, and not started since. */
+    val later: Boolean get() = pace == Pace.Later
+    /** Nothing of it loads, and nobody asks its source for new chapters. */
+    val resting: Boolean get() = dropped || later
     /** Chapters are piling up, and there aren't enough of them yet. */
     val marinating: Boolean get() = pace == Pace.Marinating && !ready
-    /** On the library page itself, and not in one of the two places at its end. */
-    val onPage: Boolean get() = !dropped && !marinating
+    /** On the library page itself, and not in one of the places at its end. */
+    val onPage: Boolean get() = !resting && !marinating
     /** No more chapters will come. */
     val ended: Boolean get() = status == SManga.COMPLETED || status == SManga.PUBLISHING_FINISHED || status == SManga.CANCELLED
 }
@@ -77,6 +81,8 @@ enum class Pace {
     Marinating,
     /** They stopped reading it. */
     Dropped,
+    /** They want to read it one day. Reading a chapter makes it one they follow. */
+    Later,
 }
 
 /**

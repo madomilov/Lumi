@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -46,6 +47,7 @@ import app.lumi.data.SeriesCard
 import app.lumi.data.count
 import app.lumi.engine.label
 import app.lumi.library.askWhereYouAre
+import app.lumi.library.saveForLater
 import app.lumi.lumi
 import app.lumi.novels.isNovels
 import app.lumi.sources.rememberAddSource
@@ -176,10 +178,11 @@ fun SearchScreen() {
                 val kind = m.first.source.isNovels
                 val where = (if (kind) "Novel on " else "") + m.copies.joinToString(" and ") { parts.sources.name(it.source.id) ?: it.source.name }
                 val have = own.find { it.series.novel == kind && it.series.title.sameTitle(m.first.title) }?.let { ". You already have it from ${parts.sources.name(it.series.sourceId) ?: "another source"}" }
-                ResultRow(m.first, where + have.orEmpty(), { open(m.first) }) {
-                    model.remember()
-                    model.open(m.first) { shell.askWhereYouAre(parts, it) }
-                }
+                ResultRow(
+                    m.first, where + have.orEmpty(), { open(m.first) },
+                    onLater = { model.remember(); model.open(m.first) { shell.saveForLater(parts, it) } },
+                    onAdd = { model.remember(); model.open(m.first) { shell.askWhereYouAre(parts, it) } },
+                )
             }
             if (busy.isNotEmpty()) item { GhostRow() }
             if (busy.isEmpty() && own.isEmpty() && found.isEmpty() && shown.size > failed.size) {
@@ -199,7 +202,7 @@ fun SearchScreen() {
             // The new things first, what the user already has after them.
             items(found.sortedBy { it.key in inLibrary }.chunked(2), key = { it.first().key }) { pair ->
                 Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    pair.forEach { GridCard(it, it.key in inLibrary, Modifier.weight(1f)) { open(it) } }
+                    pair.forEach { GridCard(it, inLibrary[it.key], Modifier.weight(1f)) { open(it) } }
                     if (pair.size == 1) Box(Modifier.weight(1f))
                 }
             }
@@ -251,11 +254,11 @@ private fun CoverFrame(found: Found, modifier: Modifier) = CoverArt(
 )
 
 @Composable
-private fun GridCard(found: Found, had: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun GridCard(found: Found, later: Boolean?, modifier: Modifier, onClick: () -> Unit) {
     Column(modifier.tap(onClick = onClick)) {
         CoverFrame(found, Modifier.padding(bottom = 8.dp).fillMaxWidth().aspectRatio(182f / 252f))
         Txt(found.title, style = anek(16f, 650, lineHeight = 1.22f), maxLines = 3)
-        Txt(if (had) "In your library" else (if (found.source.isNovels) "Novel on " else "") + found.source.name, Modifier.padding(top = 2.dp), LumiType.small, Lumi.colors.ink2, maxLines = 1)
+        Txt(if (later == true) "Saved for later" else if (later == false) "In your library" else (if (found.source.isNovels) "Novel on " else "") + found.source.name, Modifier.padding(top = 2.dp), LumiType.small, Lumi.colors.ink2, maxLines = 1)
     }
 }
 
@@ -268,11 +271,11 @@ private fun OwnRow(card: SeriesCard, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val frame = Modifier.size(70.dp, 98.dp).border(LumiShape.border, if (Lumi.colors.night) Color.Transparent else Lumi.colors.ink)
-        val drawn = if (card.caughtUp || !s.onPage) Drawn.Ink else Drawn.Colour
+        val drawn = if (!s.later && (card.caughtUp || !s.onPage)) Drawn.Ink else Drawn.Colour
         if (s.novel) BookArt(s, frame, drawn) else SeriesArt(s, frame, drawn)
         Column(Modifier.weight(1f)) {
             Txt(s.title, Modifier.padding(bottom = 3.dp), anek(18f, 700, lineHeight = 1.2f), maxLines = 3)
-            Txt(if (s.dropped) "Dropped" else if (s.marinating) "Marinating, ${card.unread} of ${s.goal}" else if (s.ready) "${card.unread} ready" else if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read", style = LumiType.small, color = Lumi.colors.ink2)
+            Txt(if (s.dropped) "Dropped" else if (s.later) "Saved for later" else if (s.marinating) "Marinating, ${card.unread} of ${s.goal}" else if (s.ready) "${card.unread} ready" else if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read", style = LumiType.small, color = Lumi.colors.ink2)
         }
         Icon(Icons.Next, color = Lumi.colors.ink2)
     }
@@ -293,7 +296,7 @@ private val ghostCover = Pencil(
 private val ghostLines = Pencil(240f, 148f, bold = listOf("M2 20L170 18M2 44L120 45"), light = listOf("M2 64L150 63"))
 
 @Composable
-private fun ResultRow(found: Found, where: String, onClick: () -> Unit, onAdd: () -> Unit) {
+private fun ResultRow(found: Found, where: String, onClick: () -> Unit, onLater: () -> Unit, onAdd: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().tap(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -304,7 +307,11 @@ private fun ResultRow(found: Found, where: String, onClick: () -> Unit, onAdd: (
             val by = found.series.author?.trim()
             if (!by.isNullOrEmpty()) Txt("By $by", style = LumiType.small, color = Lumi.colors.ink2, maxLines = 1)
             Txt(where, Modifier.padding(bottom = 9.dp), LumiType.small, Lumi.colors.ink2, maxLines = 3)
-            SlantButton("Add", onAdd, icon = Icons.Plus, compact = true)
+            // Below each other with large letters.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SlantButton("Add", onAdd, compact = true)
+                SlantButton("Read later", onLater, kind = ButtonKind.Soft, compact = true)
+            }
         }
     }
 }

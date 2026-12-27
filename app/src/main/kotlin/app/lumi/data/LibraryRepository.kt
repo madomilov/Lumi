@@ -139,7 +139,7 @@ class LibraryRepository(
         val firstTime = old.isEmpty()
         var latest = found.distinctBy { it.url }.asReversed().mapIndexed { i, c ->
             val before = byUrl[c.url]
-            (before ?: Chapter(seriesId = seriesId, url = c.url, name = "", foundAt = now, fresh = !firstTime && series.inLibrary)).copy(
+            (before ?: Chapter(seriesId = seriesId, url = c.url, name = "", foundAt = now, fresh = !firstTime && series.inLibrary && !series.later && series.checkedAt > 0)).copy(
                 name = c.name.trim().ifEmpty { before?.name.orEmpty() },
                 number = c.chapter_number,
                 scanlator = c.scanlator,
@@ -198,7 +198,13 @@ class LibraryRepository(
     suspend fun add(seriesId: Long, startAt: Chapter? = null, caughtUp: Boolean = false) = db.withTransaction {
         val series = seriesDao.get(seriesId) ?: return@withTransaction
         val now = System.currentTimeMillis()
-        seriesDao.update(series.copy(inLibrary = true, addedAt = now, lastReadAt = maxOf(series.lastReadAt, now), pace = Pace.Following, goal = 0, ready = false, droppedAt = 0))
+        seriesDao.update(
+            series.copy(
+                inLibrary = true, addedAt = now, lastReadAt = maxOf(series.lastReadAt, now), pace = Pace.Following, goal = 0, ready = false, droppedAt = 0,
+                // As in [begin].
+                checkedAt = if (series.later) 0 else series.checkedAt,
+            ),
+        )
         if (startAt != null || caughtUp) {
             markRead(chapterDao.of(seriesId).filter { !it.read && (caughtUp || it.position < startAt!!.position) })
         }
@@ -245,6 +251,18 @@ class LibraryRepository(
         seriesDao.update(series.copy(inLibrary = false, pinned = false, addedAt = 0, pace = Pace.Following, goal = 0, ready = false))
     }
 
+    /** Keeps it in the library for one day, and off the page until then. */
+    suspend fun saveForLater(seriesId: Long) = db.withTransaction {
+        val series = seriesDao.get(seriesId) ?: return@withTransaction
+        seriesDao.update(series.copy(inLibrary = true, pinned = false, addedAt = System.currentTimeMillis(), pace = Pace.Later, goal = 0, ready = false, droppedAt = 0))
+    }
+
+    /** The day has come: something of it was read. What came out while it waited isn't news, so that isn't told as such. */
+    private suspend fun begin(seriesId: Long) {
+        val series = seriesDao.get(seriesId)?.takeIf { it.later } ?: return
+        seriesDao.update(series.copy(pace = Pace.Following, lastReadAt = System.currentTimeMillis(), checkedAt = 0))
+    }
+
     /** Lets its chapters pile up until [goal] of them aren't read. */
     suspend fun marinate(seriesId: Long, goal: Int) = db.withTransaction {
         val series = seriesDao.get(seriesId) ?: return@withTransaction
@@ -258,7 +276,7 @@ class LibraryRepository(
         seriesDao.update(series.copy(pace = Pace.Dropped, goal = 0, ready = false, droppedAt = System.currentTimeMillis()))
     }
 
-    /** Puts a dropped or marinating series back on the page. */
+    /** Puts a series from one of the places at the end of the library on the page. */
     suspend fun follow(seriesId: Long) = db.withTransaction {
         val series = seriesDao.get(seriesId) ?: return@withTransaction
         seriesDao.update(series.copy(pace = Pace.Following, goal = 0, ready = false, droppedAt = 0))
@@ -285,6 +303,7 @@ class LibraryRepository(
         val numbers = some.mapNotNullTo(HashSet()) { c -> c.number.takeIf { it >= 0 } }
         chapterDao.of(series).filter { it.id in ids || it.number in numbers }.map { it.id }
             .chunked(SQL_LIMIT).forEach { chapterDao.markRead(it) }
+        begin(series)
         settle(series)
     }
 

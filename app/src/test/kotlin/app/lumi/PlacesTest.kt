@@ -31,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -46,7 +47,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 
-/** Marinating and Dropped: how a series gets there and back, and that it's quiet in between. */
+/** Read later, Marinating and Dropped: how a series gets there and back, and that it's quiet in between. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class PlacesTest {
@@ -161,6 +162,62 @@ class PlacesTest {
         library.follow(id)
         assertEquals(listOf(Pace.Following, 0L, true), now(id).let { listOf(it.pace, it.droppedAt, it.onPage) })
         assertEquals(7, checker.check().found.single().chapters.size)
+    }
+
+    /** Known, but not in the library, with [chapters]. */
+    private suspend fun found(chapters: Int = 20): Long {
+        site.chapters = chapters
+        val id = library.open(site, SManga.create().apply { url = "/s"; title = "A Series" })
+        library.refresh(id)
+        return id
+    }
+
+    @Test fun savedForLaterIsLeftAlone() = runBlocking {
+        val id = found()
+        db.chapters().setDownloads(library.chaptersOnce(id).take(5).map { it.id }, DownloadState.Done)
+        library.saveForLater(id)
+        assertTrue(now(id).inLibrary && now(id).later && !now(id).onPage)
+        assertEquals("nothing of it stays on the phone", 5, db.chapters().done().size)
+        site.chapters = 25
+        assertEquals("its source isn't asked", 0, checker.check().asked)
+        // Its own page does ask.
+        library.refresh(id)
+        assertEquals(25 to 0, library.library().first().single().let { it.total to it.fresh })
+        // Looking into a chapter isn't reading it.
+        library.savePlace(library.chaptersOnce(id).first(), 3, .5f, .4f)
+        assertTrue(now(id).later)
+    }
+
+    @Test fun readingAChapterPutsItOnThePage() = runBlocking {
+        val id = found()
+        library.saveForLater(id)
+        library.markRead(library.chaptersOnce(id).take(1))
+        assertEquals(listOf(Pace.Following, true, true), now(id).let { listOf(it.pace, it.onPage, it.lastReadAt > 0) })
+        // What came out while it waited is there, but nobody gets an alert for old chapters.
+        site.chapters = 30
+        val first = checker.check()
+        assertEquals(1 to 0, first.asked to first.found.size)
+        assertEquals(29 to 0, library.library().first().single().let { it.unread to it.fresh })
+        site.chapters = 31
+        assertEquals(1, checker.check().found.single().chapters.size)
+    }
+
+    @Test fun savedForLaterAndThenAdded() = runBlocking {
+        val id = found()
+        library.saveForLater(id)
+        library.add(id, startAt = library.chaptersOnce(id)[7])
+        assertEquals(Pace.Following to 13, now(id).pace to library.chaptersOnce(id).count { !it.read })
+        site.chapters = 22
+        assertEquals("these two came out before it was added", 0, checker.check().found.size)
+    }
+
+    @Test fun undoTakesItOutOfReadLaterAgain() = runBlocking {
+        val id = found()
+        val undo = library.remember(id)
+        library.saveForLater(id)
+        undo()
+        assertFalse(now(id).inLibrary)
+        assertEquals(Pace.Following, now(id).pace)
     }
 
     @Test fun undoPutsItBackWhereItWas() = runBlocking {

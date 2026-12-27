@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lumi.data.Chapter
 import app.lumi.data.CoverKind
@@ -70,6 +73,7 @@ import app.lumi.ui.LocalShell
 import app.lumi.ui.Screen
 import app.lumi.ui.components.ButtonKind
 import app.lumi.ui.components.Drawn
+import app.lumi.ui.components.Icons
 import app.lumi.ui.components.PageTop
 import app.lumi.ui.components.SeriesArt
 import app.lumi.ui.components.Segments
@@ -183,28 +187,44 @@ fun Modifier.falling(leaving: Leaving?, at: () -> Float) = if (leaving == null |
     translationY = 6.dp.toPx() * loose + drop * drop * 1000.dp.toPx()
 }
 
-// ---- the two panels at the end of the library
+// ---- the panels at the end of the library
 
 private const val LEAN = 13f
 
-/** Marinating and Dropped, side by side. One of them alone gets the whole width, and without either there's nothing. */
+private enum class PlaceKind { Later, Marinating, Dropped }
+
+/** Read later, Marinating and Dropped. Two of them are side by side, one gets the whole width, and an empty one isn't there. */
 @Composable
 fun PlacePanels(cards: List<SeriesCard>, width: Float, novels: Boolean, modifier: Modifier = Modifier) {
-    val (dropped, marinating) = cards.partition { it.series.dropped }
-    if (cards.isEmpty()) return
+    val places = remember(cards) { cards.groupBy { if (it.series.later) PlaceKind.Later else if (it.series.dropped) PlaceKind.Dropped else PlaceKind.Marinating }.toSortedMap().toList() }
+    if (places.isEmpty()) return
     val shell = LocalShell.current
-    val both = marinating.isNotEmpty() && dropped.isNotEmpty()
-    val height = if (both) 214f else 176f
-    val quads = remember(both, width) { cutPage(width, listOf(RowSpec(height, if (both) 2 else 1, 0f, if (both) LEAN else 0f, .52f))).single() }
-    Box(modifier.fillMaxWidth().height(height.dp)) {
-        if (marinating.isNotEmpty()) PlacePanel(quads.first(), "Marinating", marinating.size, { shell.open(Screen.Marinating(novels)) }) { Strips(marinating.nearest().take(3), quads.first()) }
-        if (dropped.isNotEmpty()) PlacePanel(quads.last(), "Dropped", dropped.size, { shell.open(Screen.Dropped(novels)) }) { Pile(dropped.latest().take(4), quads.last()) }
+    val rows = remember(places.size, width) {
+        val pair = RowSpec(214f, 2, 0f, LEAN, .52f)
+        when (places.size) { 1 -> listOf(RowSpec(176f, 1, 0f)); 2 -> listOf(pair); else -> listOf(RowSpec(176f, 1, -9f), pair) }
+    }
+    val quads = remember(rows, width) { cutPage(width, rows) }
+    Column(modifier.fillMaxWidth()) {
+        var next = 0
+        rows.forEachIndexed { r, row ->
+            Box(Modifier.fillMaxWidth().height(row.height.dp)) {
+                quads[r].forEach { q ->
+                    val (kind, some) = places[next++]
+                    when (kind) {
+                        PlaceKind.Later -> PlacePanel(q, "Read later", some.size, { shell.open(Screen.Later(novels)) }) { Queue(some.saved(), q) }
+                        PlaceKind.Marinating -> PlacePanel(q, "Marinating", some.size, { shell.open(Screen.Marinating(novels)) }) { Strips(some.nearest().take(3), q) }
+                        PlaceKind.Dropped -> PlacePanel(q, "Dropped", some.size, { shell.open(Screen.Dropped(novels)) }) { Pile(some.latest().take(4), q) }
+                    }
+                }
+            }
+        }
     }
 }
 
 /** The one that's done first comes first. */
 private fun List<SeriesCard>.nearest() = sortedByDescending { it.soaked }
 private fun List<SeriesCard>.latest() = sortedByDescending { it.series.droppedAt }
+private fun List<SeriesCard>.saved() = sortedByDescending { it.series.addedAt }
 
 @Composable
 private fun PlacePanel(q: Quad, name: String, size: Int, onOpen: () -> Unit, art: @Composable BoxScope.() -> Unit) {
@@ -260,6 +280,33 @@ private fun Pile(cards: List<SeriesCard>, q: Quad) = cards.forEachIndexed { i, c
     Fallen(card.series, Modifier.offset((q.width / 2 - 47 + x).dp, y.dp).size(94.dp, 141.dp).rotate(turn))
 }
 
+/** For later: a cover with a bookmark in it, in full colour, because all of it is still to be read. */
+@Composable
+private fun Marked(s: Series, modifier: Modifier) = Box(
+    modifier.border(LumiShape.artLine, Lumi.colors.line).padding(LumiShape.artLine).drawWithContent {
+        drawContent()
+        val w = 15.dp.toPx()
+        val x = size.width - w - 9.dp.toPx()
+        val ribbon = Path().apply { moveTo(x, -9f); lineTo(x + w, -9f); lineTo(x + w, 36.dp.toPx()); lineTo(x + w / 2, 29.dp.toPx()); lineTo(x, 36.dp.toPx()); close() }
+        clipRect {
+            drawPath(ribbon, Blue)
+            drawPath(ribbon, Ink, style = Stroke(LumiShape.border.toPx(), join = StrokeJoin.Miter))
+        }
+    },
+) { AnyArt(s, Modifier.fillMaxSize(), Drawn.Colour) }
+
+/** Covers that wait their turn, one behind the other. The last one saved is in front. */
+@Composable
+private fun Queue(cards: List<SeriesCard>, q: Quad) {
+    val room = q.width - 128f
+    val shown = cards.take((room / 62).toInt() + 1)
+    // A few of them spread out.
+    val step = if (shown.size > 1) (room / (shown.size - 1)).coerceAtMost(84f) else 0f
+    shown.forEachIndexed { i, card ->
+        Marked(card.series, Modifier.zIndex(-i.toFloat()).offset((14 + i * step).dp, (62 + i * 7).dp).size(100.dp, 150.dp))
+    }
+}
+
 // ---- their pages
 
 @Composable
@@ -296,6 +343,40 @@ fun MarinatingScreen(novels: Boolean) {
             }
             item { Box(Modifier.buttonRoom().height(30.dp)) }
         }
+    }
+}
+
+@Composable
+fun LaterScreen(novels: Boolean) {
+    val parts = LocalContext.current.lumi
+    val shell = LocalShell.current
+    val act = remember(shell) { SeriesActions(parts, shell) }
+    val cards = (cards(novels) ?: return).filter { it.series.later }.saved()
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            PlaceTop("Read later", if (cards.isEmpty()) "Nothing saved now. “Read later” on the page of a ${if (novels) "novel" else "series"} puts it here." else "No alerts and no downloads. Once you read a chapter, it moves to your ${if (novels) "shelf" else "page"}.")
+        }
+        items(cards, key = { it.series.id }) { card ->
+            val s = card.series
+            Row(
+                Modifier.fillMaxWidth().combinedClickable(
+                    interactionSource = null, indication = null, role = Role.Button, onClickLabel = "Open",
+                    onLongClickLabel = "Options", onLongClick = { act.placeMenu(card) }, onClick = { shell.open(Screen.Series(s.id)) },
+                ).padding(horizontal = LumiShape.margin, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Marked(s, Modifier.size(112.dp, 164.dp))
+                Column(Modifier.weight(1f)) {
+                    Txt(s.title, Modifier.padding(top = 2.dp).semantics { heading() }, LumiType.section, maxLines = 3)
+                    if (card.total > 0) Txt("${count(card.total, "chapter")}.", Modifier.padding(top = 6.dp), LumiType.small, Lumi.colors.ink2)
+                    Txt("Saved ${ago(s.addedAt).lowercase()}.", Modifier.padding(bottom = 13.dp), LumiType.small, Lumi.colors.ink2)
+                    val all by remember(s.id) { parts.library.chapters(s.id) }.collectAsStateWithLifecycle(null)
+                    val next = all?.nextUp()
+                    if (next != null) SlantButton(if (next.started) "Continue" else if (card.begun) "Read ${next.short}" else "Start", { shell.open(Screen.Reader(next.id)) }, icon = Icons.Play, kind = ButtonKind.Soft, compact = true)
+                }
+            }
+        }
+        item { Box(Modifier.buttonRoom().height(30.dp)) }
     }
 }
 

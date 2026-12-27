@@ -44,7 +44,7 @@ class UpdateChecker(
     suspend fun check(): Result = lock.withLock {
         _running.value = true
         try {
-            val series = db.series().libraryOnce().filter { !it.ended && !it.dropped }
+            val series = db.series().libraryOnce().filter { !it.ended && !it.resting }
             coroutineScope {
                 val answers = series.groupBy { it.sourceId }.map { (id, some) -> async { ask(id, some) } }.awaitAll()
                 settings.updateData { it.copy(lastCheckAt = System.currentTimeMillis()) }
@@ -67,7 +67,7 @@ class UpdateChecker(
                 val now = db.series().get(s.id)
                 if (now?.pace == Pace.Marinating) {
                     if (now.ready && !s.ready) ready += Ready(now, db.chapters().unread(s.id))
-                } else if (new.isNotEmpty() && now?.dropped == false) found += Found(now, new)
+                } else if (new.isNotEmpty() && now?.resting == false) found += Found(now, new)
                 failures = 0
             } catch (e: CancellationException) {
                 throw e
@@ -91,7 +91,7 @@ fun UpdateChecker.Result.words(): String {
         else -> "${ready.size} series are done marinating."
     }
     return when {
-        asked == 0 -> "Nothing to check. Finished and dropped series are left out, and sources that are off."
+        asked == 0 -> "Nothing to check. Series that are finished, dropped or saved for later are left out, and sources that are off."
         one != null && one.chapters.size == 1 -> "${one.series.title}: ${one.chapters.first().short} is out."
         one != null -> "${one.series.title}: ${one.chapters.size} new chapters."
         found.isNotEmpty() -> "${count(found.sumOf { it.chapters.size }, "new chapter")} in ${found.size} series."

@@ -99,10 +99,10 @@ class Downloads(
     /** Queues what should be on the phone and isn't, and starts loading. */
     suspend fun plan() = planning.withLock {
         val now = settings.data.first()
-        // Marinating ones load once they're ready, and dropped ones never.
+        // Marinating ones load once they're ready, the ones for later once they're started, and dropped ones never.
         val (following, others) = db.series().libraryOnce().partition { it.onPage }
         val library = following.associateBy { it.id }
-        val dropped = others.filter { it.dropped }.mapTo(HashSet()) { it.id }
+        val resting = others.filter { it.resting }.mapTo(HashSet()) { it.id }
         val usable = library.values.map { it.sourceId }.distinct().filter { id -> sources.get(id).let { it != null && (it as? TextSource)?.onPhone != true } }.toSet()
         val places = chapters.watchPlaces().first().associate { it.seriesId to it.position }
         val wanted = chapters.watchUnread().first().groupBy { it.seriesId }
@@ -112,7 +112,7 @@ class Downloads(
         val whole = library.values.filter { it.novel && it.pinned && it.sourceId in usable }.mapTo(HashSet()) { it.id }
 
         val waiting = chapters.withDownload(DownloadState.Queued) + chapters.withDownload(DownloadState.Failed)
-        chapters.setDownloads(waiting.filter { (!it.asked || it.seriesId in dropped) && it.id !in ids && it.seriesId !in whole }.map { it.id }, DownloadState.None)
+        chapters.setDownloads(waiting.filter { (!it.asked || it.seriesId in resting) && it.id !in ids && it.seriesId !in whole }.map { it.id }, DownloadState.None)
         chapters.setDownloads(wanted.filter { it.download == DownloadState.None }.map { it.id }, DownloadState.Queued)
         whole.forEach { chapters.queueWhole(it) }
         if (!now.downloadsPaused && chapters.queue().any { c -> (library[c.seriesId] ?: db.series().get(c.seriesId))?.sourceId?.let { sources.get(it) } != null }) {
@@ -120,7 +120,7 @@ class Downloads(
         }
     }
 
-    /** Deletes what was read, unless its series is pinned or a novel, and what was dropped or left the library. */
+    /** Deletes what was read, unless its series is pinned or a novel, and what was dropped, saved for later or left the library. */
     private suspend fun clean() {
         chapters.done().filter { it.id !in open.value }.forEach { pages.deleteDownload(it) }
     }

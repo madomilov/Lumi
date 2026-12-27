@@ -67,6 +67,23 @@ import kotlinx.coroutines.launch
 /** Asks where the user is in a series, and adds it to the library from there. */
 fun Shell.askWhereYouAre(parts: AppParts, seriesId: Long) = showSheet { WhereAreYou(parts, this@askWhereYouAre, seriesId) }
 
+/** Keeps a series for one day, from wherever it was found. */
+fun Shell.saveForLater(parts: AppParts, seriesId: Long) {
+    hideSheet()
+    parts.scope.launch {
+        val undo = parts.library.remember(seriesId)
+        parts.library.saveForLater(seriesId)
+        say("Saved to read later, at the end of your library.", "Undo") { parts.scope.launch { undo() } }
+        // Straight from Search, its chapters aren't known yet. If this fails, its own page tries again.
+        try {
+            parts.library.refreshIfOld(seriesId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+}
+
 private fun Shell.add(parts: AppParts, seriesId: Long, startAt: Chapter?, caughtUp: Boolean = false) {
     hideSheet()
     parts.scope.launch {

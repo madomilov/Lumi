@@ -83,8 +83,9 @@ class SearchModel(private val parts: AppParts) : ViewModel() {
         if (words.isEmpty()) emptyList() else all.filter { c -> listOfNotNull(c.series.title, c.series.author).any { words in Banners.plain(it) } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val inLibrary: StateFlow<Set<String>> = library.map { all -> all.mapTo(HashSet()) { "${it.series.sourceId} ${it.series.url}" } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    /** What's in the library, and whether it's there for later. */
+    val inLibrary: StateFlow<Map<String, Boolean>> = library.map { all -> all.associate { "${it.series.sourceId} ${it.series.url}" to it.series.later } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private val answers = Answers()
     private var job: Job? = null

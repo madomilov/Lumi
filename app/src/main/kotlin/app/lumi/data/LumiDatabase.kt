@@ -171,10 +171,10 @@ interface ChapterDao {
     @Query("UPDATE chapters SET download = 'Queued' WHERE seriesId = :seriesId AND download = 'None'")
     suspend fun queueWhole(seriesId: Long)
 
-    /** Downloads that aren't needed any more: read ones of comics that aren't pinned, and what was dropped or left the library. */
+    /** Downloads that aren't needed any more: read ones of comics that aren't pinned, and what was dropped, saved for later or left the library. */
     @Query("""
         SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId
-        WHERE c.download = 'Done' AND (NOT s.inLibrary OR s.pace = 'Dropped' OR c.read AND NOT c.asked AND NOT s.pinned AND NOT s.novel)
+        WHERE c.download = 'Done' AND (NOT s.inLibrary OR s.pace IN ('Dropped', 'Later') OR c.read AND NOT c.asked AND NOT s.pinned AND NOT s.novel)
     """)
     suspend fun done(): List<Chapter>
 

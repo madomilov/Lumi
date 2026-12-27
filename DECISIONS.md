@@ -195,3 +195,12 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 
 **Reading notes**
 - **They now have how far you scrolled**, in metres on the phone's glass, up and down. Jumping with the slider doesn't count. Lumi also remembers when you dropped something. Both are for the look back at the year.
+
+## Read later (0.3.4)
+
+- **For a series you want to read one day.** "Read later" is next to "Add to library" on its page, next to "Add" in Search, and in the menu of a suggestion. A series that's in the library already, but not started, has "Read it later" in its menu.
+- **It has its own panel at the end of the library**, beside Marinating and Dropped, on the comics and on the novels side. With all three, Read later is above the other two. Its covers are in colour, because all of it is still to be read, and have a bookmark in them.
+- **Nothing downloads, nobody gets an alert, and its source isn't asked** while it waits. Its own page still loads the newest chapters when you open it.
+- **Reading a chapter to its end puts it on the page.** Looking into one doesn't, so you can try a series and leave it where it is. Marking a chapter as read counts as well.
+- **What came out while it waited isn't new.** Otherwise the first check would send an alert about dozens of old chapters.
+- **"Add to library" asks where you are**, as it always does, for a series you read somewhere else in the meantime.

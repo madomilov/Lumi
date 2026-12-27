@@ -22,6 +22,7 @@ object Icons {
     val Plus = LumiIcon(strokes = listOf("M12 5V19M5 12H19"))
     val More = LumiIcon(fills = listOf("M10.4 4H13.6V7.2H10.4ZM10.4 10.4H13.6V13.6H10.4ZM10.4 16.8H13.6V20H10.4Z"))
     val Close = LumiIcon(strokes = listOf("M6 6L18 18M18 6L6 18"))
+    val Bookmark = LumiIcon(fillWhenOn = listOf("M6.5 3.5H17.5V20.5L12 16L6.5 20.5Z"))
     val Jar = LumiIcon(strokes = listOf("M7 3.5H17M8 4V7L5.5 10V20.5H18.5V10L16 7V4M5.5 14Q8.7 12 12 14T18.5 14"))
     val Drop = LumiIcon(strokes = listOf("M5 3.5H14V12.5H5ZM17 5V14M13.5 11L17 14.5L20.5 11M4 20.5H20"))
     val Up = LumiIcon(strokes = listOf("M4 20.5H20M12 16V4M6.5 9.5L12 4L17.5 9.5"))

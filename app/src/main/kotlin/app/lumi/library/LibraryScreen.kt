@@ -266,14 +266,14 @@ private fun Page(model: LibraryModel, all: List<SeriesCard>, half: Half) {
                             IdeaPanel(
                                 p, model.opened[idea.id] ?: -idea.id,
                                 onOpen = { model.open(idea) { id -> shell.open(Screen.Series(id)) } },
-                                onHold = { act.ideaMenu(idea, add) },
+                                onHold = { act.ideaMenu(idea, add) { model.open(idea) { id -> shell.saveForLater(parts, id) } } },
                                 onAdd = add,
                                 onSkip = { act.skip(idea) },
                             )
                         }
                     }
                 }
-                if (found.isEmpty()) item(key = "nothing left") { NothingLeft(now?.looking == true) }
+                if (found.isEmpty()) item(key = "nothing left") { NothingLeft(now?.looking == true, all = cards.isNotEmpty()) }
             }
             item(key = "caught up") { CaughtUpHead(page.ink.isNotEmpty(), if (hero == null) ideas.overhang else page.overhang) }
             items(page.ink, key = { "ink ${it.panels.first().item.series.id}" }) { RowOf(it) }
@@ -308,15 +308,15 @@ private fun Header(at: () -> Float, halves: List<Half>, onTurn: (novels: Boolean
     BoxButton(Icons.Settings, "Settings", { shell.open(Screen.Settings) })
 }
 
-/** Everything is read, and there's nothing to suggest. */
+/** Everything is read, and there's nothing to suggest. Without [all], everything in the library is in one of the places at its end. */
 @Composable
-private fun NothingLeft(looking: Boolean) {
+private fun NothingLeft(looking: Boolean, all: Boolean) {
     val shell = LocalShell.current
     // The sketch leaves room at the top for the header, like the page it stands for.
     Column(Modifier.clockRoom()) {
         EmptyPage(
-            blankPage, "You're caught up with everything",
-            if (looking) "Looking for something you might like." else "The next new chapter goes here, in full colour.",
+            blankPage, if (all) "You're caught up with everything" else "Nothing on the page now",
+            if (!all) "The series you're reading go here, in full colour." else if (looking) "Looking for something you might like." else "The next new chapter goes here, in full colour.",
             wide = true,
         ) { SlantButton("Find a series", { shell.openTab(Screen.Search) }, icon = Icons.Search) }
     }
