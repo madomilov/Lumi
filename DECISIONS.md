@@ -214,3 +214,28 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **Only comics.** Finished novels stay on the shelf, where read books belong. They already stand at the end there and say "Finished".
 - **A source that never says a story is over** leaves it under "Caught up". Finished series still aren't checked for new chapters, so a second season shows up when you open the series.
 - **"Change the picture" is in the menu there too**, because a finished series had it before, in its panel on the page.
+
+## More reliable (after 0.3.5)
+
+A night of looking for bugs. What Lumi does stayed the same, but a few things had to be decided for it.
+
+**Backups**
+- **A restore changes everything or nothing.** Downloads are put aside for a minute, so "Undo" brings them back too.
+- **An empty library is never saved**, not even with "Back up now". It would take the place of that day's good backup.
+- **A nightly backup that fails waits for the next night.** Settings say what went wrong, and "Back up now" always works.
+- **An EPUB with fewer chapters than the restored novel has is refused**, because the rest would lose what was read.
+
+**New chapters**
+- **A second translation of a chapter you have isn't new**, and it's read if the first one is. Two translations count as one wherever Lumi counts chapters.
+- **The same number twice from the same translator, or without a name, stays two chapters.** Some sites count from 1 again in every season, and hiding a season is worse than one alert too many.
+- **A chapter that only got another address isn't new.** What was read and your place go along, even while it's open.
+- **What a check found is told later if Android stops it in the middle.** "Check now" doesn't clear that.
+
+**Reading**
+- **The chapter map only looks around.** Going to the end with it doesn't mark the chapter as read.
+- **A chapter you pick from the list opens afresh**, at your place in it, and the one you leave stays as it was. "Next" still marks it as read.
+- **A page that's missing or damaged on the phone keeps its place**, and "Try again" loads it from the source.
+- **A chapter that's marked as read outside the library is remembered**, like one that was opened.
+
+**Downloads**
+- **During a pause, only chapters you ask for one by one load.**
