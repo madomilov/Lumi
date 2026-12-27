@@ -75,6 +75,9 @@ abstract class StripState<S : OpenChapter>(val list: LazyListState) {
     /** The chapter on screen. It changes far less often than [now]. */
     val section: S? by derivedStateOf { now?.section }
 
+    /** The chapter at the top of the screen, so nothing still visible is dropped. */
+    open val topSection: S? get() = section
+
     /** Puts [y] of a chapter at [at] pixels from the top of the screen. */
     abstract fun goTo(section: S, y: Float, at: Float = 0f)
 
@@ -99,10 +102,17 @@ abstract class StripState<S : OpenChapter>(val list: LazyListState) {
         Snapshot.withoutReadObservation {
             if (sent) { sent = false; return@withoutReadObservation }
             val before = list.firstVisibleItemIndex
-            val key = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == before }?.key ?: return@withoutReadObservation
-            val now = places[key] ?: return@withoutReadObservation
-            // Asking for a place stops a scroll, so the list does the small changes itself.
-            if (abs(now - before) > FAR) list.requestScrollToItem(now, list.firstVisibleItemScrollOffset)
+            val items = list.layoutInfo.visibleItemsInfo
+            val seen = items.firstOrNull { it.index == before } ?: return@withoutReadObservation
+            val now = places[seen.key]
+            if (now != null) {
+                // Asking for a place stops a scroll, so the list does the small changes itself.
+                if (abs(now - before) > FAR) list.requestScrollToItem(now, list.firstVisibleItemScrollOffset)
+            } else {
+                // The item at the top left the list. Hold onto the next one that's still on screen.
+                val kept = items.firstOrNull { it.key in places } ?: return@withoutReadObservation
+                list.requestScrollToItem(places.getValue(kept.key), (-kept.offset).coerceAtLeast(0))
+            }
         }
     }
 

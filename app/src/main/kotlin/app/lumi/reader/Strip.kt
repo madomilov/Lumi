@@ -122,6 +122,7 @@ class PageStrip(list: LazyListState, private val model: ReaderModel) : StripStat
     }
 
     override val now: Spot<Section>? by derivedStateOf { spot(view.height * .5f) }
+    override val topSection: Section? by derivedStateOf { spot(0f)?.section }
 
     override fun goTo(section: Section, y: Float, at: Float) {
         val pieces = pieces

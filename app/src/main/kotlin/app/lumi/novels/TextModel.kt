@@ -175,6 +175,7 @@ class TextStrip(list: LazyListState, private val model: TextModel) : StripState<
     }
 
     override val now: Spot<TextSection>? by derivedStateOf { spot(view.height * .5f) }
+    override val topSection: TextSection? by derivedStateOf { spot(0f)?.section }
 
     override fun goTo(section: TextSection, y: Float, at: Float) {
         val items = items

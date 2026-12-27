@@ -79,4 +79,20 @@ class KeepPlaceTest {
         rule.runOnIdle { strip.all = chapters(2..4, 160); strip.send(10) }
         rule.runOnIdle { assertEquals("2/10" to 0, strip.top) }
     }
+
+    /** A short chapter below a long one can put the third chapter at the middle while the first is still at the top. */
+    @Test fun droppingTopVisibleItemDoesNotJumpAhead() {
+        fun chapter(n: Int, parts: Int) = List(parts) { "$n/$it" } + "$n/end"
+        val initial = chapter(1, 160) + chapter(2, 3) + chapter(3, 160) + chapter(4, 160)
+        val strip = Parts(LazyListState(160, 20), initial)
+        rule.setContent {
+            LazyColumn(Modifier.fillMaxSize().keepsPlace(strip), strip.list) {
+                items(strip.all, key = { it }) { Spacer(Modifier.fillMaxWidth().height(60.dp)) }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals("1/end" to 20, strip.top)
+        rule.runOnIdle { strip.all = chapter(2, 3) + chapter(3, 160) + chapter(4, 160) }
+        rule.runOnIdle { assertEquals("2/0" to 0, strip.top) }
+    }
 }

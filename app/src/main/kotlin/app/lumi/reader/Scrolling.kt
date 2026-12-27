@@ -69,7 +69,7 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
     }
     // Chapters far above the screen go, but never in the middle of a swipe, because that would stop it.
     LaunchedEffect(strip) {
-        snapshotFlow { strip.section.takeIf { model.auto || !list.isScrollInProgress && !moving() && !strip.dragging } to model.sections.size }
+        snapshotFlow { strip.topSection.takeIf { model.auto || !list.isScrollInProgress && !moving() && !strip.dragging } to model.sections.size }
             .collect { (section, _) -> if (section != null) model.arrived(section) }
     }
     // The map only looks around. Where it's let go counts, once the strip got there.
