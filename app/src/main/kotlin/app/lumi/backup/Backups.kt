@@ -5,6 +5,7 @@ import app.lumi.data.ReadingNote
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteConstraintException
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -147,12 +148,23 @@ class Backups(
             }
             val new = data ?: throw BadBackup()
 
-            // Before the sources, because many read their settings only once, when they start.
-            SourceSettings.restore(context, settings.data.first().sourceSettings, new.settings.sourceSettings)
-            sources.replaceAll(plugins)
-            // Chapters get the numbers from the backup, so anything stored under the old ones has to go.
-            downloads.forgetAll()
             looks.forEach(pictures::putBack)
+            // Nothing may load meanwhile: it would write about its own chapter, under a number that belongs to another one by then.
+            downloads.whileStill {
+                swap(new, plugins)
+                // Chapters get the numbers from the backup, so anything stored under the old ones has to go. Only now, because
+                // until here everything can still stay as it was.
+                downloads.forgetAll()
+                settings.updateData { new.settings.withPhoneOf(it) }
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    /** Rows that can't be saved change nothing, and neither does closing Lumi before all of them are in. The sources come last for that reason. */
+    private suspend fun swap(new: BackupData, plugins: List<File>) {
+        try {
             db.withTransaction {
                 db.series().deleteAll()
                 db.searches().clear()
@@ -163,10 +175,12 @@ class Backups(
                     db.notes().clear()
                     notes.chunked(500).forEach { db.notes().insertAll(it) }
                 }
+                // Before the sources, because many read their settings only once, when they start.
+                SourceSettings.restore(context, settings.data.first().sourceSettings, new.settings.sourceSettings)
+                sources.replaceAll(plugins)
             }
-            settings.updateData { new.settings.withPhoneOf(it) }
-        } finally {
-            folder.deleteRecursively()
+        } catch (e: SQLiteConstraintException) {
+            throw BadBackup("That backup is damaged.")
         }
     }
 

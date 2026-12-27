@@ -61,6 +61,8 @@ class Downloads(
 ) {
     private val chapters = db.chapters()
     private val planning = Mutex()
+    /** Held while the queue loads. */
+    private val loading = Mutex()
 
     private val _progress = MutableStateFlow<Map<Long, Float>>(emptyMap())
     /** How far the chapters are that load right now, by id. */
@@ -171,7 +173,9 @@ class Downloads(
      * @param lastTry chapters that still don't load are marked as failed instead of waiting for another try
      * @return false if something is worth trying again soon
      */
-    internal suspend fun run(lastTry: Boolean): Boolean {
+    internal suspend fun run(lastTry: Boolean): Boolean = loading.withLock { loadQueue(lastTry) }
+
+    private suspend fun loadQueue(lastTry: Boolean): Boolean {
         chapters.moveDownloads(DownloadState.Running, DownloadState.Queued)
         val strikes = mutableMapOf<Long, Int>()
         val tried = mutableSetOf<Long>()
@@ -225,9 +229,14 @@ class Downloads(
         }
     }
 
-    /** Forgets everything on the phone, before a restored library takes its place. */
-    suspend fun forgetAll() {
+    /** Stops what's loading, waits until it has really stopped, and keeps it that way during [block]. */
+    suspend fun <T> whileStill(block: suspend () -> T): T {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
+        return loading.withLock { block() }
+    }
+
+    /** Forgets everything on the phone, once a restored library has taken its place. */
+    suspend fun forgetAll() {
         pages.clear()
         _problems.value = emptyMap()
     }

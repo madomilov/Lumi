@@ -88,6 +88,8 @@ class PageStore(
     private val picture: suspend (sourceId: Long, url: String) -> Response,
 ) {
     private val downloads = File(context.filesDir, "chapters")
+    /** What [clear] is deleting. */
+    private val old = File(context.filesDir, "chapters-old")
     private val cache = File(context.cacheDir, "pages")
 
     fun downloadFolder(chapter: Chapter) = File(downloads, "${chapter.seriesId}/${chapter.id}")
@@ -273,6 +275,7 @@ class PageStore(
 
     /** Deletes folders that no chapter in the database knows about, such as after a crash. */
     suspend fun sweep() = withContext(Dispatchers.IO) {
+        old.deleteRecursively()
         val there = downloads.listFiles().orEmpty().associateWith { it.listFiles().orEmpty() }
         // Asked after looking, so that a chapter that starts loading in between is on the list.
         val known = db.chapters().kept().toHashSet()
@@ -284,7 +287,10 @@ class PageStore(
 
     /** Everything on the phone goes, because the chapters it belongs to are being replaced. */
     suspend fun clear() = withContext(Dispatchers.IO) {
-        downloads.deleteRecursively()
+        // Out of the way at once. Deleting takes a while, and new chapters may never find pages of the old ones.
+        old.deleteRecursively()
+        if (!downloads.renameTo(old)) downloads.deleteRecursively()
+        old.deleteRecursively()
         cache.deleteRecursively()
     }
 
