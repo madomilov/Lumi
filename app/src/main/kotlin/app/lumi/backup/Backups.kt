@@ -119,12 +119,16 @@ class Backups(
         withContext(Dispatchers.IO) {
             val before = File(context.cacheDir, "before-restore.zip")
             before.outputStream().use { write(it) }
-            replace(input)
-            return@withContext { withContext(Dispatchers.IO) { lock.withLock { before.inputStream().use { replace(it) } } } }
+            val had = replace(input)
+            return@withContext { withContext(Dispatchers.IO) { lock.withLock { before.inputStream().use { replace(it, had) } } } }
         }
     }
 
-    private suspend fun replace(input: InputStream) {
+    /**
+     * @param back the chapters that were on the phone before, when this undoes a restore
+     * @return the chapters that are on the phone now, before it's replaced
+     */
+    private suspend fun replace(input: InputStream, back: List<Chapter>? = null): List<Chapter> {
         val folder = File(context.cacheDir, "restoring").apply { deleteRecursively(); mkdirs() }
         try {
             var data: BackupData? = null
@@ -150,12 +154,14 @@ class Backups(
 
             looks.forEach(pictures::putBack)
             // Nothing may load meanwhile: it would write about its own chapter, under a number that belongs to another one by then.
-            downloads.whileStill {
+            return downloads.whileStill {
+                val had = db.chapters().touched()
                 swap(new, plugins)
                 // Chapters get the numbers from the backup, so anything stored under the old ones has to go. Only now, because
                 // until here everything can still stay as it was.
-                downloads.forgetAll()
+                if (back == null) downloads.setAside() else downloads.putBack(back)
                 settings.updateData { new.settings.withPhoneOf(it) }
+                had
             }
         } finally {
             folder.deleteRecursively()

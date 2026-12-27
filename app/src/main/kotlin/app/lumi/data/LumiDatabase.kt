@@ -185,6 +185,10 @@ interface ChapterDao {
     """)
     suspend fun done(): List<Chapter>
 
+    /** Every chapter that was loaded, waits for it or was deleted by hand. */
+    @Query("SELECT * FROM chapters WHERE download != 'None'")
+    suspend fun touched(): List<Chapter>
+
     /** Chapters that have a folder on the phone. */
     @Query("SELECT id FROM chapters WHERE download NOT IN ('None', 'Skipped')")
     suspend fun kept(): List<Long>

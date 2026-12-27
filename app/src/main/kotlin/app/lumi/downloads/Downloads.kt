@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import androidx.work.WorkInfo
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.room.withTransaction
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -28,7 +29,9 @@ import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +66,8 @@ class Downloads(
     private val planning = Mutex()
     /** Held while the queue loads. */
     private val loading = Mutex()
+    /** Deletes what [setAside] put away. */
+    private var leaving: Job? = null
 
     private val _progress = MutableStateFlow<Map<Long, Float>>(emptyMap())
     /** How far the chapters are that load right now, by id. */
@@ -240,10 +245,25 @@ class Downloads(
         return planning.withLock { loading.withLock { block() } }
     }
 
-    /** Forgets everything on the phone, once a restored library has taken its place. */
-    suspend fun forgetAll() {
-        pages.clear()
+    /** Puts everything on the phone aside, once a restored library has taken its place. A minute later it's gone for good, unless [putBack] comes first. */
+    suspend fun setAside() {
+        leaving?.cancelAndJoin()
+        pages.setAside()
         _problems.value = emptyMap()
+        leaving = scope.launch { delay(ASIDE); pages.dropAside() }
+    }
+
+    /** Brings back what was set aside, now that its library is back. [had] is how its chapters were then. */
+    suspend fun putBack(had: List<Chapter>) {
+        leaving?.cancelAndJoin()
+        val there = pages.putBack()
+        _problems.value = emptyMap()
+        // What was loading goes on where it stopped.
+        val states = had.groupBy { c -> (if (c.download == DownloadState.Running || c.download == DownloadState.Done && !there) DownloadState.Queued else c.download) to c.asked }
+        db.withTransaction {
+            states.forEach { (to, some) -> chapters.setDownloads(some.map { it.id }, to.first, to.second) }
+            if (there) had.filter { it.download == DownloadState.Done }.forEach { chapters.setDownload(it.id, DownloadState.Done, it.bytes) }
+        }
     }
 
     val full: Boolean get() = pages.roomLeft() <= SPARE
@@ -251,6 +271,8 @@ class Downloads(
     companion object {
         private const val WORK = "downloads"
         private const val NOVEL_PAUSE = 700L
+        /** Longer than the "Undo" message stays. */
+        private const val ASIDE = 60_000L
         /** Downloads stop before the phone is really full, so nothing else on it gets into trouble. */
         private const val SPARE = 500L * 1024 * 1024
     }

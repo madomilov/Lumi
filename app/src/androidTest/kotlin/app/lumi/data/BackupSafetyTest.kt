@@ -174,7 +174,33 @@ class BackupSafetyTest {
 
         assertEquals(chapter.copy(download = DownloadState.None, bytes = 0), db.chapters().get(1))
         assertFalse("pages of the old numbers have to go", file.exists())
-        assertFalse(File(context.filesDir, "chapters-old").exists())
+    }
+
+    @Test fun undoBringsTheDownloadsBack() = runBlocking {
+        val sources = SourceManager(context, settings, scope, app.lumi.novels)
+        val pages = PageStore(context, db, sources::get, Turns()) { _, _ -> error("unused") }
+        val backups = Backups(context, db, settings, sources, Downloads(context, db, pages, sources, settings, scope), pictures)
+        // A backup of another library, in which the same numbers are other chapters.
+        db.series().insert(Series(id = 1, sourceId = 99, url = "/other", title = "Other", inLibrary = true))
+        db.chapters().insert(listOf(Chapter(id = 1, seriesId = 1, url = "/other/9", name = "Chapter 9", number = 9f)))
+        val other = ByteArrayOutputStream().also { backups.write(it) }.toByteArray()
+        db.series().deleteAll()
+        downloaded(pages)
+        db.chapters().insert((2L..4L).map { Chapter(id = it, seriesId = 1, url = "/$it", name = "Chapter $it", number = it.toFloat()) })
+        db.chapters().setDownloads(listOf(2), DownloadState.Queued, asked = true)
+        db.chapters().setDownloads(listOf(3), DownloadState.Skipped)
+        val before = db.chapters().of(1)
+        val file = File(pages.downloadFolder(before.first()), "0000")
+
+        val undo = backups.restore(other.inputStream())
+        assertEquals("/other/9", db.chapters().get(1)!!.url)
+        assertFalse(file.exists())
+        // Something of the restored library loads before the user changes their mind.
+        file.apply { parentFile!!.mkdirs() }.writeText("page of another chapter")
+
+        undo()
+        assertEquals(before, db.chapters().of(1))
+        assertTrue(file.readBytes().contentEquals(validPng))
     }
 
     @Test fun aChapterThatLoadsDuringARestoreDoesNotCountForTheRestoredOne() = runBlocking {
