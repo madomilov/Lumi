@@ -95,7 +95,10 @@ open class NovelSource(val about: NovelScript.About, val script: NovelScript) : 
         val last = had.keys.maxOrNull() ?: 0
         val same = last in 2..novel.pages && (1..last).all { it in had } && had.getValue(1).map { it.path } == first.map { it.path }
         val from = if (same) last else 2
-        return first + (2 until from).flatMap { had.getValue(it) } + (from..novel.pages).flatMap { n -> page(path, n) }
+        return first + (2 until from).flatMap { had.getValue(it) } + (from..novel.pages).flatMap { n ->
+            // Scripts don't always say what went wrong, and its chapters would go, with everything that was read.
+            page(path, n).ifEmpty { if (n in had) throw IOException("The source left out some of its chapters.") else emptyList() }
+        }
     }
 
     private suspend fun page(path: String, n: Int): List<Listing> {
