@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import android.graphics.BitmapFactory
+import androidx.room.withTransaction
 import android.content.Context
 import app.lumi.engine.Turns
 import eu.kanade.tachiyomi.source.Source
@@ -105,10 +106,51 @@ class PageStore(
         val chapter = db.chapters().get(chapterId) ?: throw IOException("This chapter is gone.")
         val files = downloaded(chapter)
         if (files.isNotEmpty()) {
-            val pages = files.mapIndexed { i, f -> ChapterPage(i, PageState.Ready(f), null) }
-            return@withContext ChapterPages(chapter, pages, onPhone = true)
+            // Something got lost on the phone. The source says how many pages there are, and has the missing ones.
+            if (!isWhole(chapter, files)) {
+                try {
+                    val pages = fetchable(chapter, downloadFolder(chapter))
+                    // All there after all, since the missing ones were loaded again. They can have another size than before.
+                    if (pages.all { it.state.value is PageState.Ready }) resized(chapter) { downloaded(chapter).sumOf { it.length() } }
+                    return@withContext ChapterPages(chapter, pages, onPhone = false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Without it, the pages that are here still show, each in its own place.
+                }
+            }
+            val here = files.filter { it.length() > 0 }.associateBy { it.name.toIntOrNull() ?: -1 }
+            val last = here.keys.maxOrNull() ?: -1
+            // Nothing says how many pages there were. If none is missing in between, it's at least the last one.
+            val cut = here.size == last + 1 && files.sumOf { it.length() } < chapter.bytes
+            val pages = List(if (cut) last + 2 else last + 1) { i ->
+                val file = here[i] ?: File(downloadFolder(chapter), name(i))
+                ChapterPage(i, if (i in here) PageState.Ready(file) else PageState.Failed("It's missing on this phone.")) { report -> file.also { again(chapter, i, it, report) } }
+            }
+            if (pages.isNotEmpty()) return@withContext ChapterPages(chapter, pages, onPhone = true)
         }
         ChapterPages(chapter, fetchable(chapter, File(cache, "${chapter.id}")), onPhone = false)
+    }
+
+    private fun name(page: Int) = "%04d".format(page)
+
+    /** Whether every page of a downloaded chapter is there, as long as it was. */
+    private fun isWhole(chapter: Chapter, files: List<File>) =
+        files.withIndex().all { (i, f) -> f.name == name(i) && f.length() > 0 } && (chapter.bytes <= 0 || files.sumOf { it.length() } == chapter.bytes)
+
+    /** Loads one page of a downloaded chapter again, because its file is damaged or gone. */
+    private suspend fun again(chapter: Chapter, index: Int, file: File, report: (Float?) -> Unit) {
+        val source = db.series().get(chapter.seriesId)?.let { sourceOf(it.sourceId) } ?: throw SourceMissing()
+        val before = file.length()
+        turns.now(source.id) {
+            val page = source.getPageList(chapter.toSource()).getOrNull(index) ?: throw IOException("The source doesn't have this page any more.")
+            fetch(source as? HttpSource, page, file, report)
+        }
+        if (before > 0) resized(chapter) { it - before + file.length() }
+    }
+
+    private suspend fun resized(chapter: Chapter, size: (before: Long) -> Long) = db.withTransaction {
+        db.chapters().get(chapter.id)?.takeIf { it.download == DownloadState.Done }?.let { db.chapters().setDownload(it.id, DownloadState.Done, size(it.bytes)) }
     }
 
     /** The text of a novel's chapter: from the phone if it's there, and otherwise from its source. */
@@ -201,6 +243,11 @@ class PageStore(
                 }
             }
         }
+        // Kept, it would be taken for the page from now on.
+        if (!isImage(part)) {
+            part.delete()
+            throw NotAnImage()
+        }
         if (!part.renameTo(file)) throw IOException("There's no room to save the page.")
     }
 
@@ -232,6 +279,8 @@ class PageStore(
                             had.copyTo(part, overwrite = true)
                             part.renameTo(file)
                         }
+                        // A damaged one, from an earlier try or from reading.
+                        if (file.length() > 0 && !isImage(file)) { file.delete(); had.delete() }
                         if (file.length() == 0L) fetchPatiently(source, page, file)
                         if (!isImage(file)) {
                             file.delete()
@@ -251,6 +300,8 @@ class PageStore(
         for (wait in listOf(1_000L, 3_000L)) {
             try {
                 return once()
+            } catch (e: NotAnImage) {
+                throw e
             } catch (e: IOException) {
                 delay(wait)
             }
@@ -261,7 +312,7 @@ class PageStore(
     /** Some sites answer with a web page that says no, as if it were the image. */
     private fun isImage(file: File): Boolean {
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, size)
+        file.inputStream().use { BitmapFactory.decodeStream(it, null, size) }
         return size.outWidth > 0
     }
 

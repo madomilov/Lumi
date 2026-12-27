@@ -71,11 +71,15 @@ class ReaderModel(parts: AppParts, chapterId: Long) : Reading<Section>(parts, ch
         section.pages = chapter
         chapter.pages.forEach { page ->
             launch {
-                val file = page.state.filterIsInstance<PageState.Ready>().first().file
-                try {
-                    section.images[page.index] = PageImage.read(page.index, file)
-                } catch (e: java.io.IOException) {
-                    page.broken(e)
+                // Again and again, because one that can't be shown is loaded once more when the user asks.
+                page.state.filterIsInstance<PageState.Ready>().first { ready ->
+                    try {
+                        section.images[page.index] = PageImage.read(page.index, ready.file)
+                        true
+                    } catch (e: java.io.IOException) {
+                        page.broken(e)
+                        false
+                    }
                 }
             }
         }
