@@ -310,8 +310,9 @@ class LibraryRepository(
             val now = chapterDao.of(seriesId)
             for (t in tried) {
                 val c = now.find { it.url == t.url } ?: now.standIn(t) ?: continue
+                if (c.read) continue
                 if (t.read) chapterDao.markRead(listOf(c.id))
-                else if (!c.read && (!c.started || t.readAt > c.readAt)) chapterDao.setPlace(c.id, t.page, t.pageOffset, t.progress, t.readAt)
+                else if (!c.started || t.readAt > c.readAt) chapterDao.setPlace(c.id, t.page, t.pageOffset, t.progress, t.readAt)
             }
             settle(seriesId)
         }

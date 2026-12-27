@@ -633,6 +633,19 @@ class LibrarySafetyTest {
         assertEquals(halfway.take(3), after[1].kept().take(3))
     }
 
+    @Test fun aRequestedDownloadStaysWhenItWasReadAtTheOtherSourceToo() = runBlocking {
+        val id = caughtUp()
+        db.chapters().setDownloads(listOf(library.chaptersOnce(id).first().id), DownloadState.Done, asked = true)
+        val there = SManga.create().apply { url = "/there"; title = "A" }
+        site.list = (1..6).map { Triple("/there/$it", it.toFloat(), "A") }
+        val tried = library.open(site, there)
+        library.refresh(tried)
+        library.markRead(library.chaptersOnce(tried).take(1))
+        library.move(id, site, there)
+        assertEquals(DownloadState.Done, library.chaptersOnce(id).first().download)
+        assertTrue(db.chapters().done().isEmpty())
+    }
+
     @Test fun afterARestoreNothingIsKnownAboutOldAddresses() = runBlocking {
         val id = series()
         val one = library.chaptersOnce(id).first()
