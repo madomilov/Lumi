@@ -129,10 +129,10 @@ class LibraryRepository(
     private suspend fun stillThere(asked: Series): Series? = seriesDao.get(asked.id)?.takeIf { it.sourceId == asked.sourceId && it.url == asked.url }
 
     /** [complete] is false when the details of the series are still to come. */
-    private suspend fun merge(asked: Series, details: SManga, found: List<SChapter>, complete: Boolean = true): List<Chapter> =
-        db.withTransaction { join(asked, details, found, complete).also { if (stillThere(asked) != null) settle(asked.id) } }
+    private suspend fun merge(asked: Series, details: SManga, found: List<SChapter>, complete: Boolean = true, sameSource: Boolean = true): List<Chapter> =
+        db.withTransaction { join(asked, details, found, complete, sameSource).also { if (stillThere(asked) != null) settle(asked.id) } }
 
-    private suspend fun join(asked: Series, details: SManga, found: List<SChapter>, complete: Boolean): List<Chapter> = db.withTransaction {
+    private suspend fun join(asked: Series, details: SManga, found: List<SChapter>, complete: Boolean, sameSource: Boolean): List<Chapter> = db.withTransaction {
         // Read again inside the transaction: the user may have read something while the source was answering.
         val series = stillThere(asked) ?: return@withTransaction emptyList()
         val seriesId = series.id
@@ -142,7 +142,9 @@ class LibraryRepository(
         // A source that answers with nothing is far more often broken than empty, so nothing gets deleted.
         if (found.isEmpty()) return@withTransaction emptyList()
 
-        val byUrl = old.associateBy { it.url }
+        // Another source can use the same address for another chapter.
+        val same = if (sameSource) null else found.associateBy { it.url }
+        val byUrl = old.filter { o -> same == null || same[o.url]?.let { it.chapter_number == o.number && it.name.trim() == o.name } == true }.associateBy { it.url }
         val firstTime = old.isEmpty()
         var latest = found.distinctBy { it.url }.asReversed().mapIndexed { i, c ->
             val before = byUrl[c.url]
@@ -157,11 +159,11 @@ class LibraryRepository(
         }
         val urls = latest.mapTo(HashSet()) { it.url }
         // Some sites change a chapter's address. The new one takes over what was read and where.
-        val gone = old.filter { it.url !in urls }
+        val gone = old.filter { it.url !in urls || it.url !in byUrl }
         val goneByNumber = gone.filter { it.number >= 0 }.groupBy { it.number }
         // Downloaded chapters stay when the source drops them. Reading them still works. They keep their place in the list.
         val newNumbers = latest.filter { it.id == 0L && it.number >= 0 }.mapTo(HashSet()) { it.number }
-        val orphans = gone.filter { it.download == DownloadState.Done && it.number !in newNumbers }
+        val orphans = gone.filter { it.download == DownloadState.Done && it.number !in newNumbers }.map { if (sameSource) it else it.copy(url = "old:${it.id}") }
         if (orphans.isNotEmpty()) {
             val all = latest.toMutableList()
             orphans.sortedBy { it.position }.forEach { o ->
@@ -171,7 +173,7 @@ class LibraryRepository(
             latest = all.mapIndexed { i, c -> c.copy(position = i) }
         }
         val (known, new) = latest.partition { it.id != 0L }
-        val there = old.filter { it.number >= 0 && it.url in urls }.groupBy { it.number }
+        val there = (old - gone.toSet()).filter { it.number >= 0 }.groupBy { it.number }
         val alike = new.groupBy { it.number to it.scanlator }
         /** What a new chapter was at its old address: the one from the same translator, or all with its number if there's none. */
         fun Chapter.origin(): List<Chapter> {
@@ -273,7 +275,7 @@ class LibraryRepository(
             }
             val moved = series.copy(sourceId = source.id, url = found.url)
             seriesDao.update(moved)
-            merge(moved, update.manga, update.chapters)
+            merge(moved, update.manga, update.chapters, sameSource = false)
         }
     }
 
