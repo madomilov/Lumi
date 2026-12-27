@@ -300,4 +300,21 @@ class BackupSafetyTest {
         backups.restore(saved.inputStream())
         withTimeout(5_000) { while (shown()) delay(50) }
     }
+
+    /** As when the phone is almost full: the backup is read, but there's no room to look into a source once more. */
+    @Test fun aSourceThatCannotBeReadJustNowStays() = runBlocking {
+        var full = false
+        val noRoom = object : ContextWrapper(context) {
+            override fun getCacheDir(): File = if (full) File(root, "unavailable").apply { writeText("not a folder") } else context.cacheDir
+        }
+        val sources = SourceManager(noRoom, settings, scope, app.lumi.novels)
+        sources.add(sources.inspect(InstrumentationRegistry.getInstrumentation().context.assets.open("lib14-debug.apk")))
+        val pages = PageStore(context, db, sources::get, Turns()) { _, _ -> error("unused") }
+        val backups = Backups(context, db, settings, sources, Downloads(context, db, pages, sources, settings, scope), pictures)
+        val (saved, _) = backupOfB(backups, pages)
+        full = true
+        backups.restore(saved.inputStream())
+        assertEquals("B", db.series().get(1)!!.title)
+        assertEquals("the source stays", 1, sources.files().size)
+    }
 }

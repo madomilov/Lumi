@@ -100,7 +100,8 @@ class SourceManager(
     /** Makes the plugins the ones in [files]. One that's here in a newer version stays as it is. */
     suspend fun replaceAll(files: List<File>) = changes.withLock {
         val new = files.mapNotNull { runCatching { loader.inspect(it.inputStream(), own = true) }.getOrNull() }
-        val names = new.mapTo(HashSet()) { it.info.packageName }
+        // Also the ones that couldn't be read just now, such as on a full phone. A plugin's file has its name.
+        val names = files.mapTo(HashSet()) { it.nameWithoutExtension }.apply { new.mapTo(this) { it.info.packageName } }
         _plugins.value.orEmpty().filter { it.packageName !in names }.forEach { loader.remove(it.packageName)?.discard() }
         new.forEach { runCatching { loader.add(it) } }
         _plugins.value = loader.loadAll()
