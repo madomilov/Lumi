@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import app.lumi.ui.theme.Blue
 import app.lumi.ui.theme.Ink
 import app.lumi.ui.theme.Lumi
 import app.lumi.ui.theme.LumiShape
@@ -74,6 +76,22 @@ fun SpeechBubble(text: String, modifier: Modifier = Modifier) {
         }.padding(start = 15.dp, end = 15.dp, bottom = 3.dp),
         contentAlignment = Alignment.Center,
     ) { Txt(text, style = LumiType.bubble, color = Ink, maxLines = 1) }
+}
+
+/** How much of a [PageMarker] is behind the book. */
+val PAGE_MARKER_TUCK = 6.dp
+
+/** Like a paper marker between the pages of a book, for "3 new". It goes behind the cover and sticks out above it. */
+@Composable
+fun PageMarker(text: String, modifier: Modifier = Modifier) = Box(
+    modifier.background(Blue).border(LumiShape.border, Ink).padding(start = 9.dp, end = 9.dp, top = 5.dp, bottom = PAGE_MARKER_TUCK),
+    contentAlignment = Alignment.Center,
+) { Txt(text, style = anek(14f, 750, lineHeight = 1.2f), color = Ink, maxLines = 1) }
+
+/** Puts a [PageMarker] above the top edge of what it's in, all but the part behind it. */
+fun Modifier.stickingOut() = layout { content, limits ->
+    val marker = content.measure(limits.copy(minWidth = 0, minHeight = 0))
+    layout(marker.width, 0) { marker.place(0, PAGE_MARKER_TUCK.roundToPx() - marker.height) }
 }
 
 /** One choice out of a few, side by side. */

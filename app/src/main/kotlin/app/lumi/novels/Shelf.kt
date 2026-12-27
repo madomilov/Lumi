@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -60,9 +59,10 @@ import app.lumi.data.count
 import app.lumi.ui.components.Drawn
 import app.lumi.ui.components.Icon
 import app.lumi.ui.components.Icons
+import app.lumi.ui.components.PAGE_MARKER_TUCK
 import app.lumi.ui.components.Pencil
 import app.lumi.ui.components.PencilSketch
-import app.lumi.ui.components.SpeechBubble
+import app.lumi.ui.components.PageMarker
 import app.lumi.ui.components.Txt
 import app.lumi.ui.components.tap
 import app.lumi.ui.sharedCover
@@ -79,8 +79,8 @@ import kotlin.math.roundToInt
 private const val GAP = 4f
 private const val SIDE = 18f
 private const val SLOT = 44f
-/** Bubbles stick out above the books by this much. */
-internal const val BUBBLE_ROOM = 40f
+/** The space above the books, where page markers stick out. */
+internal const val MARKER_ROOM = 40f
 /** How far a finger moves for one book. */
 private const val STEP = 104f
 /** Books further away than this are off every screen, so they aren't drawn. */
@@ -181,7 +181,7 @@ internal fun Shelf(
                 cards.forEachIndexed { i, card ->
                     key(card.series.id) {
                         val near = abs(i - front) <= NEAR
-                        val say = if (card.series.ready) "Done marinating, ${count(card.unread, "chapter")} to read" else if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read"
+                        val say = if (card.series.ready) "Done marinating, ${count(card.unread, "chapter")} to read" else if (card.news > 0) count(card.news, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read"
                         val (leaving, gone) = leavingNow(card.series.id)
                         Box(
                             Modifier.zIndex(if (leaving != null) 1f else 0f).falling(leaving, gone).semantics { contentDescription = "${card.series.title}. $say"; selected = i == front }
@@ -198,14 +198,15 @@ internal fun Shelf(
             {
                 cards.forEachIndexed { i, card ->
                     if (card.news > 0) key(card.series.id) {
-                        SpeechBubble(if (i == front) card.said!! else "${card.news}", Modifier.clearAndSetSemantics {}.graphicsLayer { if (i == front) alpha = 1 - shut() }.widthIn(min = if (i == front) 74.dp else 40.dp))
+                        val leaves = leavingNow(card.series.id).first != null
+                        PageMarker(if (i == front) card.said!! else "${card.news}", Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = if (leaves) 0f else if (i == front) 1 - shut() else 1f })
                     }
                 }
             },
         ),
-        modifier = modifier.fillMaxWidth().height((height + BUBBLE_ROOM).dp).clipToBounds()
+        modifier = modifier.fillMaxWidth().height((height + MARKER_ROOM).dp).clipToBounds()
             .scrollable(drag, Orientation.Horizontal, overscrollEffect = null, flingBehavior = settle),
-    ) { (books, slot, bubbles), limits ->
+    ) { (books, slot, markers), limits ->
         val places = ShelfPlaces(sizes, at.value.coerceIn(0f, last), width)
         val tall = limits.maxHeight
         // A book that's closed for its spine stands in the middle of the place it had.
@@ -213,17 +214,16 @@ internal fun Shelf(
         val wide = places.widths.mapIndexed { i, w -> if (i == front) w - (w - sizes[i].spine) * closed else w }
         val drawn = books.mapIndexed { i, b -> b.measure(Constraints.fixed(wide[i].dp.roundToPx(), sizes[i].height.dp.roundToPx())) }
         val add = slot.first().measure(Constraints.fixed(SLOT.dp.roundToPx(), (height * .8f).dp.roundToPx()))
-        val said = bubbles.map { it.measure(Constraints()) }
+        val said = markers.map { it.measure(Constraints()) }
         layout(limits.maxWidth, tall) {
+            // Behind the books, so that they never cover any art.
+            cards.indices.filter { cards[it].news > 0 }.forEachIndexed { k, i ->
+                val w = places.widths[i]
+                val x = places.lefts[i] + w / 2 + places.open[i] * (w / 2 - 54)
+                said[k].place(x.dp.roundToPx() - said[k].width / 2, tall - drawn[i].height - said[k].height + PAGE_MARKER_TUCK.roundToPx())
+            }
             drawn.forEachIndexed { i, b -> b.place((places.lefts[i] + (places.widths[i] - wide[i]) / 2).dp.roundToPx(), tall - b.height) }
             add.place(places.slot.dp.roundToPx(), tall - add.height)
-            cards.indices.filter { cards[it].news > 0 }.forEachIndexed { k, i ->
-                val open = places.open[i]
-                val w = places.widths[i]
-                val x = places.lefts[i] + w / 2 + open * (w / 2 - 54)
-                val y = BUBBLE_ROOM + height - sizes[i].height - 39 + open * 24
-                said[k].place(x.dp.roundToPx() - said[k].width / 2, y.dp.roundToPx())
-            }
         }
     }
 }

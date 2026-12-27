@@ -100,7 +100,7 @@ fun Panel(spec: PanelSpec<SeriesCard>, next: Chapter?, onOpen: () -> Unit, onHol
     val left = maxOf(tl.x, bl.x)
     val say = when {
         s.ready -> "Done marinating, ${count(card.unread, "chapter")} to read"
-        card.fresh > 0 -> count(card.fresh, "new chapter")
+        card.news > 0 -> count(card.news, "new chapter")
         card.unread > 0 -> "${card.unread} to read"
         else -> "Caught up"
     }

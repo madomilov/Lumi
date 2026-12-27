@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -87,7 +86,8 @@ import app.lumi.ui.components.EmptyPage
 import app.lumi.ui.components.Icons
 import app.lumi.ui.components.Pencil
 import app.lumi.ui.components.SlantButton
-import app.lumi.ui.components.SpeechBubble
+import app.lumi.ui.components.PageMarker
+import app.lumi.ui.components.stickingOut
 import app.lumi.ui.components.Txt
 import app.lumi.ui.components.tap
 import app.lumi.ui.theme.Lumi
@@ -156,9 +156,9 @@ fun ShelfPage(model: LibraryModel, all: List<SeriesCard>, half: Half) {
         val width = maxWidth.value
         val density = LocalDensity.current.density
         val status = with(LocalDensity.current) { clockInsets.getTop(this).toDp().value }
-        val height = (maxHeight.value - status - 74 - BUBBLE_ROOM - 12 - 260).coerceIn(270f, 384f)
+        val height = (maxHeight.value - status - 74 - MARKER_ROOM - 12 - 260).coerceIn(270f, 384f)
         // The wall goes from the very top of the screen down to the plank.
-        val scene = status + 74 + BUBBLE_ROOM + height
+        val scene = status + 74 + MARKER_ROOM + height
         val below = maxHeight - scene.dp
         SideEffect {
             half.up = { list.up() }
@@ -227,7 +227,7 @@ fun ShelfPage(model: LibraryModel, all: List<SeriesCard>, half: Half) {
                 }
             }
             items(sorted.chunked(3), key = { "row ${it.first().series.id}" }) { row ->
-                Row(Modifier.zIndex(if (row.any { it.series.id == shell.leaving?.seriesId }) 1f else 0f).padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.zIndex(if (row.any { it.series.id == shell.leaving?.seriesId }) 1f else 0f).padding(start = 18.dp, end = 18.dp, top = if (row.any { it.news > 0 }) 22.dp else 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { card ->
                         SmallBook(card, Modifier.weight(1f), { shell.open(Screen.Series(card.series.id)) }) { act.novelMenu(card.series, held = true) }
                     }
@@ -303,11 +303,11 @@ private fun SmallBook(card: SeriesCard, modifier: Modifier, onOpen: () -> Unit, 
         ).semantics(mergeDescendants = true) { card.said?.let { contentDescription = it } },
     ) {
         Box {
+            card.said?.let { PageMarker(it, Modifier.align(Alignment.TopEnd).padding(end = 10.dp).stickingOut().clearAndSetSemantics {}) }
             BookArt(
                 s, Modifier.fillMaxWidth().aspectRatio(2f / 3f).border(LumiShape.border, if (c.night) Color.Transparent else c.ink),
                 if (card.caughtUp) Drawn.Ink else Drawn.Colour,
             )
-            card.said?.let { SpeechBubble(it, Modifier.align(Alignment.TopEnd).offset(5.dp, (-13).dp).clearAndSetSemantics {}) }
         }
         Txt(s.title, Modifier.padding(top = 7.dp), anek(15f, 650, lineHeight = 1.2f), maxLines = 2)
         Txt(state, Modifier.padding(top = 1.dp), anek(14f, 450, lineHeight = 1.3f), c.ink2, maxLines = 1)

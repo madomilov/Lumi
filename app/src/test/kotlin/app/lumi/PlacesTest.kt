@@ -292,6 +292,16 @@ class PlacesTest {
         assertEquals("others are never touched", followed, followed.settled(500))
     }
 
+    @Test fun newChaptersOnlyMatterCloseToTheEnd() {
+        val s = Series(id = 1, sourceId = 9, url = "/s", title = "S")
+        assertEquals("chapter 3 of 3265", 0, SeriesCard(s, 3263, 2, 3265, true).news)
+        assertEquals(null, SeriesCard(s, 3263, 2, 3265, true).said)
+        assertEquals("a pile of new ones, all of them next", 30, SeriesCard(s, 30, 30, 200, true).news)
+        assertEquals(2, SeriesCard(s, 12, 2, 200, true).news)
+        assertEquals(0, SeriesCard(s, 13, 2, 200, true).news)
+        assertEquals("one that's done marinating always counts", 60, SeriesCard(s.copy(pace = Pace.Marinating, goal = 10, ready = true), 60, 3, 90, true).news)
+    }
+
     @Test fun whatTheBubbleSays() {
         val s = Series(id = 1, sourceId = 9, url = "/s", title = "S")
         assertEquals(null, SeriesCard(s, 4, 0, 9, true).said)

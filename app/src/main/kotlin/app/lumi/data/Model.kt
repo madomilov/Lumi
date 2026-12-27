@@ -141,6 +141,9 @@ enum class DownloadState {
     Skipped,
 }
 
+/** With this many chapters to read before the new ones, they still matter. */
+const val NEAR_THE_END = 10
+
 /** A library series with the numbers its panel shows. */
 data class SeriesCard(
     @androidx.room.Embedded val series: Series,
@@ -155,10 +158,13 @@ data class SeriesCard(
     /** A comic that's read to the end, with nothing more to come. Novels like that stay on their shelf. */
     val finished: Boolean get() = !series.novel && series.onPage && series.ended && total > 0 && unread == 0
 
-    /** Every chapter of a marinating series that's done counts as new. */
-    val news: Int get() = if (series.ready) unread else fresh
+    /**
+     * How many new chapters are worth a word. None while there are many others to read first: in chapter 3 of 3000, it
+     * doesn't matter that there are two more at the end. Every chapter of a marinating series that's done counts.
+     */
+    val news: Int get() = if (series.ready) unread else if (unread - fresh <= NEAR_THE_END) fresh else 0
 
-    /** What's in its speech bubble, or null when it has none. */
+    /** What its speech bubble or page marker says, or null when it has none. */
     val said: String? get() = if (news == 0) null else if (series.ready) "$news ready" else "$news new"
 
     /** How much of the marinade is done, from 0 to 1. */
