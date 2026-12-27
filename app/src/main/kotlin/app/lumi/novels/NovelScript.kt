@@ -17,6 +17,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -107,7 +109,7 @@ class NovelScript(
     private suspend fun <T> use(block: suspend (Running) -> T): T = withContext(Dispatchers.IO) {
         val now = lock.withLock {
             idle?.cancel()
-            (running?.takeIf { it.alive } ?: start().also { running = it }).also { it.users++ }
+            (running?.takeIf { it.alive } ?: start().also { running = it }).also { if (++it.users > 1) it.crowded = true }
         }
         try {
             withTimeout(PATIENCE) { block(now) }
@@ -121,6 +123,7 @@ class NovelScript(
                 lock.withLock {
                     if (--now.users == 0) {
                         now.rest()
+                        now.crowded = false
                         if (running === now) idle = scope.launch {
                             delay(IDLE)
                             lock.withLock { if (now.users == 0 && running === now) end() }
@@ -153,6 +156,8 @@ class NovelScript(
     private inner class Running(private val isolate: JavaScriptIsolate, val about: About) {
         /** Only touched under [lock]. */
         var users = 0
+        /** Whether several were here at once since it last had nothing to do. What one of them asked for can still be on its way after it left. */
+        @Volatile var crowded = false
         @Volatile var alive = true
             private set
         private val life = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -197,12 +202,13 @@ class NovelScript(
         }
 
         /**
-         * How the last request of a call went. The script doesn't say which one it belongs to, so while there are several, none
+         * How the last request of a call went. The script doesn't say which one it belongs to, so after there were several, none
          * of them gets the blame. A search that finds nothing would otherwise show what went wrong with a chapter.
          */
-        private fun went(problem: Throwable?) {
-            val calls = waiting.values.toList()
-            calls.forEach { it.problem = problem.takeIf { calls.size == 1 } }
+        private suspend fun went(problem: Throwable?) {
+            // Asked for by someone who left. The answer can come in just after that.
+            currentCoroutineContext().ensureActive()
+            waiting.values.forEach { it.problem = problem.takeIf { !crowded } }
         }
 
         fun close() {

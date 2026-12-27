@@ -70,6 +70,32 @@ class NovelScriptConcurrencyTest {
         }
     }
 
+    @Test fun aCancelledCallLeavesNoProblemForAnEmptySearch() = runBlocking {
+        val source = add(
+            """
+            const f = require('@libs/fetch');
+            exports.default = {
+                id: 'left-behind', name: 'Left Behind', version: '1.0.0', site: '$SITE',
+                async parseNovel() { return { name: 'X', chapters: [] }; },
+                async parseChapter() { return f.fetchText('$SITE/closed'); },
+                async searchNovels() { await new Promise(r => setTimeout(r, 1500)); return []; },
+            };
+            """.trimIndent(),
+        )
+        try {
+            site("set?slow=600")
+            val emptySearch = async { runCatching { source.getSearchManga(1, "nothing", FilterList()) } }
+            val chapter = async { runCatching { source.chapterText(SChapter.create().apply { url = "x"; name = "" }) } }
+            delay(300)
+            chapter.cancel()
+            val found = emptySearch.await()
+            assertTrue("the search finds nothing, and nothing went wrong (was ${found.exceptionOrNull()})", found.getOrNull()?.mangas?.isEmpty() == true)
+        } finally {
+            site("set?slow=0")
+            source.script.stop()
+        }
+    }
+
     @Test fun overlappingFastAndSlowCallsNeverCancelEachOthersFetches() = runBlocking {
         val source = add(
             """
