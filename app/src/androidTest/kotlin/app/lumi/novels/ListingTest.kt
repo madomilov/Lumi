@@ -115,4 +115,27 @@ class ListingTest {
     }
 
     private suspend fun NovelSource.text(path: String) = chapterText(SChapter.create().apply { url = path; name = "" })
+
+    @Test fun anEmptyFirstPageNeverLosesItsChapters() = runBlocking<Unit> {
+        val code = """
+            let damaged = false;
+            const row = n => ({name:'Chapter '+n, path:'/ch/'+n});
+            exports.default = {
+                id:'test.pageone', name:'Page One', version:'1.0.0', site:'http://localhost:8766',
+                async parseNovel(path) { return {path:path, name:'Test', status:'Ongoing', totalPages:2, chapters:damaged ? [] : [row(1),row(2)]}; },
+                async parsePage(path, page) { damaged = true; return {chapters:[row(3),row(4)]}; },
+                async parseChapter(path) { return '<p>Text.</p>'; }
+            };
+        """.trimIndent()
+        val src = (loader.add(loader.inspect(code.byteInputStream())) as Plugin.Ready).sources.single() as NovelSource
+        try {
+            val library = LibraryRepository(db, { src }, { _, _ -> false }, Turns())
+            val id = library.open(Series(sourceId = src.id, url = "/book", title = "Test", novel = true))
+            library.refresh(id)
+            library.savePlace(library.chaptersOnce(id).single { it.url == "/ch/2" }, 36, .51f, .62f)
+            val result = runCatching { library.refresh(id) }
+            assertTrue("result=$result", result.isFailure)
+            assertTrue(library.chaptersOnce(id).any { it.url == "/ch/2" && it.page == 36 })
+        } finally { src.script.stop() }
+    }
 }
