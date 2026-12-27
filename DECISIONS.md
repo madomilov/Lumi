@@ -205,7 +205,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **What came out while it waited isn't new.** Otherwise the first check would send an alert about dozens of old chapters.
 - **"Add to library" asks where you are**, as it always does, for a series you read somewhere else in the meantime.
 
-## Finished (0.3.4)
+## Finished (0.3.5)
 
 - **A comic goes to "Finished" by itself** once its source says the story is over and every chapter is read. Before, it stayed under "Caught up", which says "Waiting for new chapters", and those covers piled up between the ones that really do get new chapters.
 - **It's the fourth panel at the end of the library**, beside Read later, Marinating and Dropped. With all four, they're two by two. Its covers are straight, side by side and black and white, because there's nothing left to read.
