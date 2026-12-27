@@ -123,8 +123,8 @@ suspend fun AppParts.addNovel(books: List<PickedBook>, title: String, startAt: I
         books.forEach { it.discard() }
         return null
     }
-    // After a restore the novel is here without its file. Chapters that this file doesn't have would lose what was read.
-    val before = database.series().get(Books.ID, key)?.takeIf { it.inLibrary }?.let { database.chapters().of(it.id).size } ?: 0
+    // The novel can be here without its file, after a restore or after it was removed. Chapters that this file doesn't have would lose what was read.
+    val before = database.series().get(Books.ID, key)?.let { s -> database.chapters().of(s.id).let { all -> if (s.inLibrary) all.size else all.indexOfLast { it.read || it.started } + 1 } } ?: 0
     val new = books.sumOf { it.info.chapters.size }
     if (new < before) {
         books.forEach { it.discard() }

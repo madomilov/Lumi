@@ -154,4 +154,24 @@ class BooksTest {
         File(context.filesDir, "secret.epub").writeBytes(epub("Secret", 2))
         for (bad in listOf("book:../1/c.png", "book:..%2F/1/c.png", "book:/1/c.png", "book:x")) assertThrows(bad, BookMissing::class.java) { books.picture(bad) }
     }
+
+    @Test fun aShorterFileKeepsWhatWasReadOfARemovedNovel() = runBlocking {
+        val parts = app.lumi
+        val title = "Tide ${System.nanoTime()}"
+        suspend fun pick(chapters: Int) = listOf(parts.books.open(epub(title, chapters).inputStream(), "$title.epub"))
+        val id = parts.addNovel(pick(4), title)!!
+        try {
+            val chapters = parts.library.chaptersOnce(id)
+            parts.library.savePlace(chapters[2], 1, .3f, .6f)
+            parts.library.remove(id)
+            assertEquals("$title has 3 chapters and this file only 2. Pick all its files together.", runCatching { parts.addNovel(pick(2), title) }.exceptionOrNull()?.message)
+            assertEquals(listOf(0f, 0f, .6f, 0f), parts.library.chaptersOnce(id).map { it.progress })
+            // Nothing that was read is lost with this one.
+            assertEquals(id, parts.addNovel(pick(3), title))
+            assertEquals(listOf(0f, 0f, .6f), parts.library.chaptersOnce(id).map { it.progress })
+        } finally {
+            parts.database.series().get(id)?.let { File(app.filesDir, "books/${it.url}").deleteRecursively() }
+            parts.database.series().delete(id)
+        }
+    }
 }
