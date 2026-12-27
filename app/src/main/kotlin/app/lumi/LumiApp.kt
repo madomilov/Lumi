@@ -95,7 +95,7 @@ class AppParts(val app: Application) {
     val turns = Turns()
     val updates = LumiUpdates(app, network.client)
     val pages = PageStore(app, database, sources::get, turns) { source, url -> network.picture(sources.get(source), url) }
-    val library = LibraryRepository(database, sources::get, pages::moveDownload, turns)
+    val library = LibraryRepository(database, sources::get, { old, new -> pages.moveDownload(old, new, inUse = downloads.isOpen(old.id)) }, turns)
     val pictures = OwnPictures(app)
     val notes = ReadingNotes(database.notes(), scope)
     val checker = UpdateChecker(database, library, sources::get, settings)

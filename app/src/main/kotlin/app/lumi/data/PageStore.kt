@@ -323,10 +323,13 @@ class PageStore(
     }
 
     /** Hands the pages of a downloaded chapter to another one that takes its place. */
-    fun moveDownload(from: Chapter, to: Chapter): Boolean {
+    fun moveDownload(from: Chapter, to: Chapter, inUse: Boolean = false): Boolean {
         val target = downloadFolder(to)
         target.deleteRecursively()
         target.parentFile?.mkdirs()
+        // Someone is reading it, and the reader has its files. They stay until the next [sweep].
+        if (inUse && downloadFolder(from).copyRecursively(target, onError = { _, _ -> OnErrorAction.TERMINATE })) return true
+        target.deleteRecursively()
         return downloadFolder(from).renameTo(target)
     }
 

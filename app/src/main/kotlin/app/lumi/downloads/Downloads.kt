@@ -82,6 +82,7 @@ class Downloads(
 
     fun opened(chapterId: Long) = open.update { it + chapterId }
     fun closed(chapterId: Long) = open.update { it - chapterId }
+    fun isOpen(chapterId: Long) = chapterId in open.value
 
     @OptIn(FlowPreview::class)
     fun start() {
