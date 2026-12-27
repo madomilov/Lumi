@@ -187,9 +187,10 @@ class Backups(
                     db.notes().clear()
                     notes.chunked(500).forEach { db.notes().insertAll(it) }
                 }
-                // Before the sources, because many read their settings only once, when they start.
-                SourceSettings.restore(context, settings.data.first().sourceSettings, new.settings.sourceSettings)
+                val before = settings.data.first().sourceSettings
                 settings.updateData { new.settings.withPhoneOf(it) }
+                // Before the sources, because many read their settings only once, when they start.
+                SourceSettings.restore(context, before, new.settings.sourceSettings)
                 sources.replaceAll(plugins)
             }
         } catch (e: SQLiteConstraintException) {

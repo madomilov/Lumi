@@ -1,5 +1,6 @@
 package app.lumi.data
 
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assume.assumeTrue
 import kotlinx.coroutines.flow.first
 import java.io.IOException
@@ -256,10 +257,16 @@ class BackupSafetyTest {
         val sources = SourceManager(context, settings, scope, app.lumi.novels)
         val pages = PageStore(context, db, sources::get, Turns()) { _, _ -> error("unused") }
         val downloads = Downloads(context, db, pages, sources, settings, scope)
+        val choices = context.getSharedPreferences("source_99", Context.MODE_PRIVATE)
+        settings.updateData { it.copy(sourceSettings = mapOf(99L to mapOf("mirror" to JsonPrimitive("b")))) }
         val (saved, file) = backupOfB(Backups(context, db, settings, sources, downloads, pictures), pages)
+        choices.edit().putString("mirror", "a").commit()
 
         val error = runCatching { Backups(context, db, full, sources, downloads, pictures).restore(saved.inputStream()) }.exceptionOrNull()
+        val mirror = choices.getString("mirror", null)
+        choices.edit().clear().commit()
         assertEquals("No room", error?.message)
+        assertEquals("the choices of a source stay too", "a", mirror)
         assertEquals("Here", db.series().get(1)!!.title)
         assertEquals(DownloadState.Done, db.chapters().get(1)!!.download)
         assertTrue(file.exists())
