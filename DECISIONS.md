@@ -199,7 +199,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 ## Read later (0.3.4)
 
 - **For a series you want to read one day.** "Read later" is next to "Add to library" on its page, next to "Add" in Search, and in the menu of a suggestion. A series that's in the library already, but not started, has "Read it later" in its menu.
-- **It has its own panel at the end of the library**, beside Marinating and Dropped, on the comics and on the novels side. With three panels, see "After 0.3.6". Its covers are in colour, because all of it is still to be read, and have a bookmark in them.
+- **It has its own panel at the end of the library**, beside Marinating and Dropped, on the comics and on the novels side. With three panels, see 0.3.7. Its covers are in colour, because all of it is still to be read, and have a bookmark in them.
 - **Nothing downloads, nobody gets an alert, and its source isn't asked** while it waits. Its own page still loads the newest chapters when you open it.
 - **Reading a chapter to its end puts it on the page.** Looking into one doesn't, so you can try a series and leave it where it is. Marking a chapter as read counts as well.
 - **What came out while it waited isn't new.** Otherwise the first check would send an alert about dozens of old chapters.
@@ -248,8 +248,9 @@ A night of looking for bugs. What Lumi does stayed the same, but a few things ha
 **Downloads**
 - **During a pause, only chapters you ask for one by one load.**
 
-## After 0.3.6
+## Three places, page markers and quiet alerts (0.3.7)
 
 - **With three panels at the end of the library, the first one is tall** and the other two stand beside it, one above the other. Before, it had the whole width, and a few covers left half of it empty. Up to three covers fill the tall one, each in its own slice: the newest in Read later, the nearest to done in Marinating.
 - **A novel's new chapters are on a blue page marker behind the book**, which sticks out above it. The speech bubble lay on the cover and hid part of it. Comics keep their bubble, because there it belongs to the panel.
-- **New chapters are only mentioned when they're close**: with at most 10 others to read before them. In chapter 3 of 3000, two more at the end don't matter. Before that point it only says how many there are to read, and the series doesn't move forward because of them. This counts for comics and novels, in the library and in Search. The list of chapters still says "New" next to each one, and alerts are as before.
+- **New chapters are only mentioned when they're close**: with at most 10 others to read before them. In chapter 3 of 3000, two more at the end don't matter. Before that point it only says how many there are to read, and the series doesn't move forward because of them. This counts for comics and novels, in the library and in Search. The list of chapters still says "New" next to each one.
+- **Alerts follow the same rule**, so they stay quiet until you're close to the newest chapter. What came out in the meantime isn't told afterwards. An alert after marinating always comes, and "Check now" always says what it found. Settings say it, and so does the bell on a series that's far behind.

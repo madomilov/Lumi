@@ -162,7 +162,10 @@ data class SeriesCard(
      * How many new chapters are worth a word. None while there are many others to read first: in chapter 3 of 3000, it
      * doesn't matter that there are two more at the end. Every chapter of a marinating series that's done counts.
      */
-    val news: Int get() = if (series.ready) unread else if (unread - fresh <= NEAR_THE_END) fresh else 0
+    val news: Int get() = if (series.ready) unread else if (farBehind) 0 else fresh
+
+    /** Whether there are many chapters to read before the new ones. Then nothing is said about those, and no alert comes. */
+    val farBehind: Boolean get() = unread - fresh > NEAR_THE_END
 
     /** What its speech bubble or page marker says, or null when it has none. */
     val said: String? get() = if (news == 0) null else if (series.ready) "$news ready" else "$news new"

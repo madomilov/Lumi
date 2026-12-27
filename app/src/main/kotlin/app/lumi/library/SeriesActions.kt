@@ -59,7 +59,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
         if (!s.alerts) parts.settings.updateData { it.copy(alerts = true) }
         when {
             s.alerts -> shell.say("No alerts for this ${if (s.novel) "novel" else "series"}.")
-            parts.alerts.allowed -> shell.say("You'll get an alert for each new chapter.")
+            parts.alerts.allowed -> shell.say(if (parts.database.series().card(s.id)?.farBehind == true) "You'll get alerts once you're close to the newest chapter." else "You'll get an alert for each new chapter.")
             else -> shell.say("Android is blocking Lumi's alerts.", "Settings") { shell.open(Screen.Settings) }
         }
     }

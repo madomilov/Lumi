@@ -4,6 +4,7 @@ import app.lumi.data.now
 import app.lumi.data.once
 import app.lumi.data.ahead
 import app.lumi.data.unread
+import app.lumi.updates.alerts
 import app.lumi.updates.words
 import android.app.Application
 import androidx.datastore.core.DataStoreFactory
@@ -307,6 +308,28 @@ class LibrarySafetyTest {
         library.markRead(library.chaptersOnce(id))
         site.go.complete(Unit)
         assertFalse(check.await().found.any { it.series.id == id })
+    }
+
+    @Test fun noAlertsWhileThereAreManyOthersToReadFirst() = runBlocking {
+        suspend fun told(): List<String> { var some = emptyList<String>(); checker.check { r -> some = r.alerts(db.series()::card).map { it.text } }; return some }
+        site.list = site.chapters(1..30)
+        val id = series()
+        library.markRead(library.chaptersOnce(id).filter { it.number <= 3 })
+        site.list += Triple("/31", 31f, "A")
+        assertEquals("27 others come first", emptyList<String>(), told())
+        assertEquals("it's in the library all the same", 28, db.chapters().unread(id))
+        library.markRead(library.chaptersOnce(id).filter { it.number <= 19 })
+        site.list += Triple("/32", 32f, "A")
+        assertEquals("11 others", emptyList<String>(), told())
+        library.markRead(library.chaptersOnce(id).filter { it.number <= 20 })
+        site.list += Triple("/33", 33f, "A")
+        assertEquals("only the newest, not the ones from before", listOf("Chapter 33 is out: Chapter 33.0"), told())
+        // Many new ones, but nothing else before them.
+        site.list = site.chapters(1..60)
+        assertEquals(listOf("Chapters 34 to 60 are out"), told())
+        library.setAlerts(id, false)
+        site.list = site.chapters(1..61)
+        assertEquals(emptyList<String>(), told())
     }
 
     @Test fun checkingByHandLeavesTheAlertsToTheNextCheck() = runBlocking {

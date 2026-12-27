@@ -46,6 +46,9 @@ interface SeriesDao {
     @Query("$CARD WHERE s.inLibrary ORDER BY s.lastReadAt DESC, s.addedAt DESC")
     fun library(): Flow<List<SeriesCard>>
 
+    @Query("$CARD WHERE s.id = :id")
+    suspend fun card(id: Long): SeriesCard?
+
     @Query("SELECT * FROM series WHERE inLibrary ORDER BY title COLLATE NOCASE")
     suspend fun libraryOnce(): List<Series>
 

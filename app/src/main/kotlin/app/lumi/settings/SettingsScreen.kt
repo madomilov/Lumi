@@ -106,7 +106,7 @@ fun SettingsScreen() {
         val bells = followed.count { it.series.alerts }
         SwitchRow(
             "Alert me about new chapters",
-            if (!s.alerts) "Off for every series" else if (followed.isEmpty()) "For each series you follow" else "On for $bells of ${followed.size} series. Change it on each series page",
+            if (!s.alerts) "Off for every series" else if (followed.isEmpty()) "For each series you follow" else "On for $bells of ${followed.size} series. Quiet while you're far behind. Change it on each series page",
             s.alerts, { on -> change { it.copy(alerts = on) } },
         )
         Row2(

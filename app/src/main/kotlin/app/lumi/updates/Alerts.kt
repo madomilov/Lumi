@@ -19,6 +19,7 @@ import app.lumi.MainActivity
 import app.lumi.R
 import app.lumi.data.Chapter
 import app.lumi.data.Series
+import app.lumi.data.SeriesCard
 import app.lumi.data.count
 import app.lumi.data.numberText
 import app.lumi.data.once
@@ -50,6 +51,15 @@ fun alertFor(series: Series, chapters: List<Chapter>, unread: Int, library: Int 
     }
     // Someone who's behind would skip chapters, and be spoiled, if this opened the new one.
     return Alert(series, text, if (unread <= some.size) Screen.Reader(some.first().id) else Screen.Series(series.id), library)
+}
+
+/** What to tell the user after a check. Quiet about a series that's far behind, whose new chapters come much later. [card] is how a series stands now. */
+suspend fun UpdateChecker.Result.alerts(card: suspend (Long) -> SeriesCard?): List<Alert> {
+    val new = found.filter { it.series.alerts }.mapNotNull { f ->
+        card(f.series.id)?.takeIf { !it.farBehind }?.let { alertFor(f.series, f.chapters, it.unread, library) }
+    }
+    // The user asked to be told about these, so the series' own switch doesn't matter.
+    return ready.map { readyAlert(it.series, it.unread, library) } + new
 }
 
 /** The one alert a marinating series gives. */
