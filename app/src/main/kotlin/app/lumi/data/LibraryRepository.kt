@@ -100,18 +100,18 @@ class LibraryRepository(
         val known = chapterDao.of(seriesId)
         if (known.isNotEmpty()) {
             val update = source.getMangaUpdate(series.toSource(), known.map { it.toSource() }, fetchDetails = true, fetchChapters = true)
-            return merge(seriesId, update.manga, update.chapters)
+            return merge(series, update.manga, update.chapters)
         }
         // The first time, the user waits for the chapters. On many sites the rest is another request, so it comes after them.
         val first = source.getMangaUpdate(series.toSource(), emptyList(), fetchDetails = false, fetchChapters = true)
         val complete = first.manga.saysMoreThan(series)
-        merge(seriesId, first.manga, first.chapters, complete)
+        merge(series, first.manga, first.chapters, complete)
         if (complete) return emptyList()
         try {
-            val now = seriesDao.get(seriesId) ?: return emptyList()
+            val now = stillThere(series) ?: return emptyList()
             val details = source.getMangaUpdate(now.toSource(), first.chapters, fetchDetails = true, fetchChapters = false).manga
             db.withTransaction {
-                seriesDao.get(seriesId)?.let { seriesDao.update(it.withDetails(details, first = false).copy(checkedAt = System.currentTimeMillis())) }
+                stillThere(series)?.let { seriesDao.update(it.withDetails(details, first = false).copy(checkedAt = System.currentTimeMillis())) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -122,13 +122,20 @@ class LibraryRepository(
         return emptyList()
     }
 
-    /** [complete] is false when the details of the series are still to come. */
-    private suspend fun merge(seriesId: Long, details: SManga, found: List<SChapter>, complete: Boolean = true): List<Chapter> =
-        db.withTransaction { join(seriesId, details, found, complete).also { settle(seriesId) } }
+    /**
+     * The series that was [asked] about as it is now, or null when its number belongs to another one by now. That happens
+     * when a backup is restored, or another source chosen, while the source is still answering.
+     */
+    private suspend fun stillThere(asked: Series): Series? = seriesDao.get(asked.id)?.takeIf { it.sourceId == asked.sourceId && it.url == asked.url }
 
-    private suspend fun join(seriesId: Long, details: SManga, found: List<SChapter>, complete: Boolean): List<Chapter> = db.withTransaction {
+    /** [complete] is false when the details of the series are still to come. */
+    private suspend fun merge(asked: Series, details: SManga, found: List<SChapter>, complete: Boolean = true): List<Chapter> =
+        db.withTransaction { join(asked, details, found, complete).also { if (stillThere(asked) != null) settle(asked.id) } }
+
+    private suspend fun join(asked: Series, details: SManga, found: List<SChapter>, complete: Boolean): List<Chapter> = db.withTransaction {
         // Read again inside the transaction: the user may have read something while the source was answering.
-        val series = seriesDao.get(seriesId) ?: return@withTransaction emptyList()
+        val series = stillThere(asked) ?: return@withTransaction emptyList()
+        val seriesId = series.id
         val now = System.currentTimeMillis()
         val old = chapterDao.of(seriesId)
         seriesDao.update(series.withDetails(details, first = false).copy(checkedAt = if (complete) now else series.checkedAt))
@@ -230,18 +237,20 @@ class LibraryRepository(
      * @throws IllegalStateException if that source's copy is already in the library
      */
     suspend fun move(seriesId: Long, source: Source, found: SManga) = withContext(Dispatchers.IO) {
+        val before = seriesDao.get(seriesId) ?: return@withContext
         // Everything that can fail comes first, so nothing changes when it does.
         val update = source.getMangaUpdate(found, emptyList(), fetchDetails = true, fetchChapters = true)
         if (update.chapters.isEmpty()) throw java.io.IOException("It has no chapters there.")
         db.withTransaction {
-            val series = seriesDao.get(seriesId) ?: return@withTransaction
+            val series = stillThere(before) ?: return@withTransaction
             val copy = seriesDao.get(source.id, found.url)
             if (copy != null && copy.id != seriesId) {
                 check(!copy.inLibrary) { "The copy from ${source.name} is already in your library." }
                 seriesDao.delete(copy.id)
             }
-            seriesDao.update(series.copy(sourceId = source.id, url = found.url))
-            merge(seriesId, update.manga, update.chapters)
+            val moved = series.copy(sourceId = source.id, url = found.url)
+            seriesDao.update(moved)
+            merge(moved, update.manga, update.chapters)
         }
     }
 

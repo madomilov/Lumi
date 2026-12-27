@@ -1,0 +1,120 @@
+package app.lumi
+
+import android.app.Application
+import androidx.datastore.core.DataStoreFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.lumi.data.Chapter
+import app.lumi.data.LibraryRepository
+import app.lumi.data.LumiDatabase
+import app.lumi.data.LumiSettingsSerializer
+import app.lumi.data.Series
+import app.lumi.engine.Turns
+import app.lumi.updates.UpdateChecker
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** What was read, and the news about it, when a source answers late, gives chapters other addresses or lists them twice. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class)
+class LibrarySafetyTest {
+    private class Site : Source {
+        override val id = 9L
+        override val name = "Fake"
+        override val supportsLatest = false
+        /** Address, number and translator, the oldest first. */
+        var list = chapters(1..6)
+        /** A series that doesn't get its answer until [go]. */
+        var slow = ""
+        val asked = CompletableDeferred<Unit>()
+        val go = CompletableDeferred<Unit>()
+
+        fun chapters(numbers: IntRange) = numbers.map { Triple("/$it", it.toFloat(), "A") }
+        override suspend fun getPopularManga(page: Int) = MangasPage(emptyList(), false)
+        override suspend fun getLatestUpdates(page: Int) = getPopularManga(page)
+        override suspend fun getSearchManga(page: Int, query: String, filters: FilterList) = getPopularManga(page)
+        override suspend fun getPageList(chapter: SChapter) = emptyList<Page>()
+        override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+            val answer = SMangaUpdate(
+                SManga.create().apply { url = manga.url; title = manga.title; description = "Made up"; status = SManga.ONGOING },
+                list.asReversed().map { (at, n, who) -> SChapter.create().apply { url = at; name = "Chapter $n"; chapter_number = n; scanlator = who } },
+            )
+            if (manga.url == slow) { asked.complete(Unit); go.await() }
+            return answer
+        }
+    }
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val db = Room.inMemoryDatabaseBuilder(app, LumiDatabase::class.java).build()
+    private val site = Site()
+    private val library = LibraryRepository(db, { site }, { _, _ -> true }, Turns())
+    private val file = File(app.cacheDir, "safety-${System.nanoTime()}.json")
+    private val settings = DataStoreFactory.create(LumiSettingsSerializer, scope = scope) { file }
+    private val checker = UpdateChecker(db, library, { site }, settings)
+
+    @After fun tidy() {
+        site.go.complete(Unit)
+        scope.cancel()
+        db.close()
+        file.delete()
+    }
+
+    private suspend fun series(title: String = "A", add: Boolean = true): Long {
+        val id = library.open(Series(sourceId = site.id, url = "/$title", title = title))
+        library.refresh(id)
+        if (add) library.add(id)
+        return id
+    }
+
+    private suspend fun caughtUp(title: String = "A") = series(title).also { library.markRead(library.chaptersOnce(it)) }
+
+    @Test fun aLateAnswerDoesNotOverwriteARestoredSeries() = runBlocking {
+        val id = series()
+        site.slow = "/A"
+        val late = async { library.refresh(id) }
+        withTimeout(5_000) { site.asked.await() }
+        // As a restored backup does it: the same number belongs to another series now.
+        db.series().deleteAll()
+        db.series().insert(Series(id = id, sourceId = 12, url = "/B", title = "B", inLibrary = true))
+        val chapter = Chapter(seriesId = id, url = "/B/18", name = "Chapter 18", number = 18f, page = 15, pageOffset = .4f, progress = .65f)
+        db.chapters().insert(listOf(chapter))
+        site.go.complete(Unit)
+        late.await()
+
+        assertEquals("B", db.series().get(id)!!.title)
+        assertEquals(listOf("/B/18" to 15), library.chaptersOnce(id).map { it.url to it.page })
+    }
+
+    @Test fun aLateChangeOfSourceDoesNotOverwriteARestoredSeriesEither() = runBlocking {
+        val id = series()
+        site.slow = "/elsewhere"
+        val late = async { library.move(id, site, SManga.create().apply { url = "/elsewhere"; title = "A" }) }
+        withTimeout(5_000) { site.asked.await() }
+        db.series().deleteAll()
+        db.series().insert(Series(id = id, sourceId = 12, url = "/B", title = "B", inLibrary = true))
+        site.go.complete(Unit)
+        late.await()
+        assertEquals("/B", db.series().get(id)!!.url)
+    }
+}
