@@ -47,7 +47,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 
-/** Read later, Marinating and Dropped: how a series gets there and back, and that it's quiet in between. */
+/** Read later, Marinating, Finished and Dropped: how a series gets there and back, and that it's quiet in between. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class PlacesTest {
@@ -218,6 +218,49 @@ class PlacesTest {
         undo()
         assertFalse(now(id).inLibrary)
         assertEquals(Pace.Following, now(id).pace)
+    }
+
+    @Test fun aStoryReadToItsEndIsFinished() = runBlocking {
+        val id = caughtUp()
+        suspend fun card() = library.library().first().single()
+        assertFalse("more chapters may come", card().finished)
+        site.chapters = 21
+        site.over = true
+        assertEquals("the last chapter is news like any other", 1, checker.check().found.single().chapters.size)
+        assertFalse("there's still something to read", card().finished)
+        library.markRead(library.chaptersOnce(id))
+        assertTrue(card().finished)
+        assertEquals("its source isn't asked any more", 0, checker.check().asked)
+
+        // Its own page asks, and finds that it goes on after all.
+        site.chapters = 22
+        library.refresh(id)
+        assertFalse(card().finished)
+        library.markRead(library.chaptersOnce(id))
+        library.drop(id)
+        assertFalse("it's in one place only", card().finished)
+    }
+
+    @Test fun aMarinatingStoryIsFinishedOnceItsRead() = runBlocking {
+        val id = caughtUp()
+        library.marinate(id, 50)
+        site.chapters = 22
+        site.over = true
+        checker.check()
+        assertFalse(library.library().first().single().finished)
+        library.markRead(library.chaptersOnce(id))
+        assertTrue(library.library().first().single().finished)
+    }
+
+    @Test fun whatCountsAsFinished() {
+        val s = Series(id = 1, sourceId = 9, url = "/s", title = "S", inLibrary = true)
+        fun finished(status: Int, unread: Int = 0, total: Int = 9, novel: Boolean = false) = SeriesCard(s.copy(status = status, novel = novel), unread, 0, total, true).finished
+        val ends = listOf(SManga.COMPLETED, SManga.PUBLISHING_FINISHED, SManga.CANCELLED)
+        assertTrue(ends.all { finished(it) })
+        assertTrue(listOf(SManga.UNKNOWN, SManga.ONGOING, SManga.LICENSED, SManga.ON_HIATUS).none { finished(it) })
+        assertTrue("one chapter is left", ends.none { finished(it, unread = 1) })
+        assertTrue("its chapters aren't here yet", ends.none { finished(it, total = 0) })
+        assertTrue("novels stay on their shelf", ends.none { finished(it, novel = true) })
     }
 
     @Test fun undoPutsItBackWhereItWas() = runBlocking {

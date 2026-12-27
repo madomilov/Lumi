@@ -204,3 +204,13 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **Reading a chapter to its end puts it on the page.** Looking into one doesn't, so you can try a series and leave it where it is. Marking a chapter as read counts as well.
 - **What came out while it waited isn't new.** Otherwise the first check would send an alert about dozens of old chapters.
 - **"Add to library" asks where you are**, as it always does, for a series you read somewhere else in the meantime.
+
+## Finished (0.3.4)
+
+- **A comic goes to "Finished" by itself** once its source says the story is over and every chapter is read. Before, it stayed under "Caught up", which says "Waiting for new chapters", and those covers piled up between the ones that really do get new chapters.
+- **It's the fourth panel at the end of the library**, beside Read later, Marinating and Dropped. With all four, they're two by two. Its covers are straight, side by side and black and white, because there's nothing left to read.
+- **Nothing is saved about it.** Lumi works it out from what the source says and what's read, so it goes back to the page by itself when a new chapter turns up, and there's nothing to undo.
+- **Cancelled series count too**, because no more will come, and say "Cancelled" on the page. A series on a break doesn't.
+- **Only comics.** Finished novels stay on the shelf, where read books belong. They already stand at the end there and say "Finished".
+- **A source that never says a story is over** leaves it under "Caught up". Finished series still aren't checked for new chapters, so a second season shows up when you open the series.
+- **"Change the picture" is in the menu there too**, because a finished series had it before, in its panel on the page.

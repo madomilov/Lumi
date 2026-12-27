@@ -152,6 +152,9 @@ data class SeriesCard(
 ) {
     val caughtUp: Boolean get() = unread == 0
 
+    /** A comic that's read to the end, with nothing more to come. Novels like that stay on their shelf. */
+    val finished: Boolean get() = !series.novel && series.onPage && series.ended && total > 0 && unread == 0
+
     /** Every chapter of a marinating series that's done counts as new. */
     val news: Int get() = if (series.ready) unread else fresh
 

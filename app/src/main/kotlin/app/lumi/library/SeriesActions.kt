@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -111,7 +112,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
         }
     }
 
-    /** From the library page to one of its two places. [onPage] shows how it goes there, with [level] as in [Leaving]. */
+    /** From the library page to one of the places at its end. [onPage] shows how it goes there, with [level] as in [Leaving]. */
     private fun leave(s: Series, level: Float?, onPage: Boolean, done: String, change: suspend () -> Unit) = run {
         val undo = library.remember(s.id)
         // A book has no colour to sink on its spine.
@@ -128,7 +129,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
         if (leaving != null) { delay(600); if (shell.leaving === leaving) shell.leaving = null }
     }
 
-    /** What the menus say about both places. */
+    /** What the menus say about these places. */
     @Composable
     private fun PlaceRows(s: Series, all: List<Chapter>, onPage: Boolean = false) {
         when (s.pace) {
@@ -156,6 +157,7 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
             shell.showSheet {
                 SheetTitle(s.title)
                 if (next != null && !s.dropped) Row2("${if (next.started) "Continue" else "Read"} ${next.short}", null, icon = Icons.Play, onClick = { shell.open(Screen.Reader(next.id)) })
+                if (card.finished) Row2("Change the picture", "Move it, or use your own", icon = Icons.Library, onClick = { shell.moveCover(parts, s, COVER) })
                 PlaceRows(s, all)
                 RemoveRow(s)
             }
@@ -325,6 +327,9 @@ class SeriesActions(private val parts: AppParts, private val shell: Shell) {
 }
 
 /** What a chapter of text takes up on the phone, more or less. */
+/** The shape of a cover, for changing the picture of a series that has no panel of its own. */
+private val COVER = Quad(Offset.Zero, Offset(160f, 0f), Offset(160f, 240f), Offset(0f, 240f))
+
 private const val MB_PER_CHAPTER = .011
 
 @Composable

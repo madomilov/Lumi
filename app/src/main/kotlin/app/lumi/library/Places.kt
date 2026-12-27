@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -89,6 +90,7 @@ import app.lumi.ui.theme.LumiMotion
 import app.lumi.ui.theme.LumiShape
 import app.lumi.ui.theme.LumiType
 import app.lumi.ui.theme.anek
+import eu.kanade.tachiyomi.source.model.SManga
 
 // ---- how they're drawn
 
@@ -189,20 +191,22 @@ fun Modifier.falling(leaving: Leaving?, at: () -> Float) = if (leaving == null |
 
 // ---- the panels at the end of the library
 
-private const val LEAN = 13f
+private enum class PlaceKind { Later, Marinating, Finished, Dropped }
 
-private enum class PlaceKind { Later, Marinating, Dropped }
+private val SeriesCard.place get() = when {
+    series.later -> PlaceKind.Later
+    series.dropped -> PlaceKind.Dropped
+    finished -> PlaceKind.Finished
+    else -> PlaceKind.Marinating
+}
 
-/** Read later, Marinating and Dropped. Two of them are side by side, one gets the whole width, and an empty one isn't there. */
+/** Read later, Marinating, Finished and Dropped. An empty one isn't there. */
 @Composable
 fun PlacePanels(cards: List<SeriesCard>, width: Float, novels: Boolean, modifier: Modifier = Modifier) {
-    val places = remember(cards) { cards.groupBy { if (it.series.later) PlaceKind.Later else if (it.series.dropped) PlaceKind.Dropped else PlaceKind.Marinating }.toSortedMap().toList() }
+    val places = remember(cards) { cards.groupBy { it.place }.toSortedMap().toList() }
     if (places.isEmpty()) return
     val shell = LocalShell.current
-    val rows = remember(places.size, width) {
-        val pair = RowSpec(214f, 2, 0f, LEAN, .52f)
-        when (places.size) { 1 -> listOf(RowSpec(176f, 1, 0f)); 2 -> listOf(pair); else -> listOf(RowSpec(176f, 1, -9f), pair) }
-    }
+    val rows = remember(places.size) { placeRows(places.size) }
     val quads = remember(rows, width) { cutPage(width, rows) }
     Column(modifier.fillMaxWidth()) {
         var next = 0
@@ -213,6 +217,7 @@ fun PlacePanels(cards: List<SeriesCard>, width: Float, novels: Boolean, modifier
                     when (kind) {
                         PlaceKind.Later -> PlacePanel(q, "Read later", some.size, { shell.open(Screen.Later(novels)) }) { Queue(some.saved(), q) }
                         PlaceKind.Marinating -> PlacePanel(q, "Marinating", some.size, { shell.open(Screen.Marinating(novels)) }) { Strips(some.nearest().take(3), q) }
+                        PlaceKind.Finished -> PlacePanel(q, "Finished", some.size, { shell.open(Screen.Finished) }) { Lineup(some, q) }
                         PlaceKind.Dropped -> PlacePanel(q, "Dropped", some.size, { shell.open(Screen.Dropped(novels)) }) { Pile(some.latest().take(4), q) }
                     }
                 }
@@ -254,20 +259,20 @@ private fun PlacePanel(q: Quad, name: String, size: Int, onOpen: () -> Unit, art
 @Composable
 private fun Strips(cards: List<SeriesCard>, q: Quad) {
     val line = Lumi.colors.line
-    val step = (q.width + 2 * LEAN) / cards.size
+    val step = (q.width + 2 * PLACE_LEAN) / cards.size
     cards.forEachIndexed { i, card ->
         val cut = remember(q, cards.size, i) {
-            val right = if (i < cards.lastIndex) 2 * LEAN else 0f
-            QuadShape(listOf(Offset(if (i > 0) 2 * LEAN else 0f, 0f), Offset(step + 2 * LEAN, 0f), Offset(step + 2 * LEAN - right, q.height), Offset(0f, q.height)))
+            val right = if (i < cards.lastIndex) 2 * PLACE_LEAN else 0f
+            QuadShape(listOf(Offset(if (i > 0) 2 * PLACE_LEAN else 0f, 0f), Offset(step + 2 * PLACE_LEAN, 0f), Offset(step + 2 * PLACE_LEAN - right, q.height), Offset(0f, q.height)))
         }
         val level = rising(card.soaked)
         // A single one is wider than its panel, and would be made to fit without this.
-        Box(Modifier.offset((i * step - LEAN).dp).wrapContentWidth(Alignment.Start, unbounded = true).size((step + 2 * LEAN).dp, q.height.dp).clip(cut)) {
+        Box(Modifier.offset((i * step - PLACE_LEAN).dp).wrapContentWidth(Alignment.Start, unbounded = true).size((step + 2 * PLACE_LEAN).dp, q.height.dp).clip(cut)) {
             Soaked({ level.value }, Modifier.fillMaxSize()) { fill, drawn -> AnyArt(card.series, fill, drawn) }
         }
     }
     Canvas(Modifier.fillMaxSize()) {
-        for (i in 1 until cards.size) drawLine(line, Offset((i * step + LEAN).dp.toPx(), 0f), Offset((i * step - LEAN).dp.toPx(), size.height), LumiShape.artLine.toPx())
+        for (i in 1 until cards.size) drawLine(line, Offset((i * step + PLACE_LEAN).dp.toPx(), 0f), Offset((i * step - PLACE_LEAN).dp.toPx(), size.height), LumiShape.artLine.toPx())
     }
 }
 
@@ -304,6 +309,16 @@ private fun Queue(cards: List<SeriesCard>, q: Quad) {
     val step = if (shown.size > 1) (room / (shown.size - 1)).coerceAtMost(84f) else 0f
     shown.forEachIndexed { i, card ->
         Marked(card.series, Modifier.zIndex(-i.toFloat()).offset((14 + i * step).dp, (62 + i * 7).dp).size(100.dp, 150.dp))
+    }
+}
+
+/** Read to the end: covers side by side in ink, straight and tidy. The last one read comes first. */
+@Composable
+private fun Lineup(cards: List<SeriesCard>, q: Quad) {
+    // Below the caption, also in a panel whose left edge leans.
+    val start = if (q.x > 9f) maxOf(q.local[0].x, q.local[3].x) + 2 else 14f
+    cards.take(((q.width - start) / 110).toInt() + 1).forEachIndexed { i, card ->
+        AnyArt(card.series, Modifier.offset((start + i * 110).dp, 62.dp).size(100.dp, 150.dp).border(LumiShape.artLine, Lumi.colors.line).padding(LumiShape.artLine), Drawn.Ink)
     }
 }
 
@@ -377,6 +392,46 @@ fun LaterScreen(novels: Boolean) {
             }
         }
         item { Box(Modifier.buttonRoom().height(30.dp)) }
+    }
+}
+
+/** Comics that are read to the end. They come here by themselves, and leave when there's something to read again. */
+@Composable
+fun FinishedScreen() {
+    val parts = LocalContext.current.lumi
+    val shell = LocalShell.current
+    val act = remember(shell) { SeriesActions(parts, shell) }
+    val cards = (cards(novels = false) ?: return).filter { it.finished }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            PlaceTop("Finished", if (cards.isEmpty()) "Nothing finished now. A series comes here once its story is over and you've read all of it." else "You've read all of these, and no more chapters are coming. Lumi only looks for more when you open one.")
+        }
+        items(cards.chunked(3), key = { it.first().series.id }) { row ->
+            Row(Modifier.padding(start = LumiShape.margin, end = LumiShape.margin, bottom = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { card -> FinishedCover(card, Modifier.weight(1f), { shell.open(Screen.Series(card.series.id)) }) { act.placeMenu(card) } }
+                repeat(3 - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
+        item { Box(Modifier.buttonRoom().height(30.dp)) }
+    }
+}
+
+@Composable
+private fun FinishedCover(card: SeriesCard, modifier: Modifier, onOpen: () -> Unit, onHold: () -> Unit) {
+    val s = card.series
+    val c = Lumi.colors
+    val small = anek(14f, 450, lineHeight = 1.3f)
+    Column(
+        modifier.combinedClickable(
+            interactionSource = null, indication = null, role = Role.Button,
+            onClickLabel = "Open", onLongClickLabel = "Options", onLongClick = onHold, onClick = onOpen,
+        ),
+    ) {
+        AnyArt(s, Modifier.fillMaxWidth().aspectRatio(2f / 3f).border(LumiShape.border, if (c.night) Color.Transparent else c.ink), Drawn.Ink)
+        Txt(s.title, Modifier.padding(top = 7.dp), anek(15f, 650, lineHeight = 1.2f), maxLines = 3)
+        Txt(count(card.total, "chapter"), Modifier.padding(top = 1.dp), small, c.ink2)
+        if (s.status == SManga.CANCELLED) Txt("Cancelled", style = small, color = c.ink2)
+        Txt(ago(s.lastReadAt), style = small, color = c.ink2)
     }
 }
 

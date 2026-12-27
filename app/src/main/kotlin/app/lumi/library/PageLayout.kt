@@ -128,5 +128,20 @@ fun <T> layOutLibrary(items: List<T>, width: Float, tall: Float, unread: (T) -> 
     return LibraryPage(lit, ink).also { it.overhang = abs(specs.lastOrNull()?.skew ?: 0f) }
 }
 
+/** How far the cuts between the places at the end of the library lean. */
+internal const val PLACE_LEAN = 13f
+
+/** The rows for [places] panels at the end of the library: two of them are side by side, and an odd one gets the whole width. */
+internal fun placeRows(places: Int): List<RowSpec> {
+    fun pair(skew: Float, cut: Float = .52f) = RowSpec(214f, 2, skew, PLACE_LEAN, cut)
+    return when (places) {
+        0 -> emptyList()
+        1 -> listOf(RowSpec(176f, 1, 0f))
+        2 -> listOf(pair(0f))
+        3 -> listOf(RowSpec(176f, 1, -9f), pair(0f))
+        else -> listOf(pair(-9f), pair(0f, .48f))
+    }
+}
+
 /** Suggestions take the place of the panels with something to read, and are cut the same way. */
 fun layOutIdeas(ideas: List<Idea>, width: Float, tall: Float): LibraryPage<Idea> = layOutLibrary(ideas, width, tall, { 1 }, { 0 }, { false })

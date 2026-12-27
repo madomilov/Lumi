@@ -95,6 +95,7 @@ import androidx.navigation.toRoute
 import app.lumi.library.DroppedScreen
 import app.lumi.library.Leaving
 import app.lumi.library.LibraryScreen
+import app.lumi.library.FinishedScreen
 import app.lumi.library.LaterScreen
 import app.lumi.library.MarinatingScreen
 import app.lumi.reader.ReaderScreen
@@ -135,6 +136,8 @@ sealed interface Screen {
     @Serializable data class Marinating(val novels: Boolean) : Screen
     /** The comics or [novels] that the user saved for one day. */
     @Serializable data class Later(val novels: Boolean) : Screen
+    /** The comics that are read to the end. */
+    @Serializable data object Finished : Screen
     /** The comics or [novels] that the user stopped reading. */
     @Serializable data class Dropped(val novels: Boolean) : Screen
 }
@@ -339,6 +342,7 @@ fun LumiRoot(goTo: MutableStateFlow<Screen?> = MutableStateFlow(null), nav: NavH
                         composable<Screen.Settings> { Place { Page { SettingsScreen() } } }
                         composable<Screen.Marinating> { Place { Page { MarinatingScreen(it.toRoute<Screen.Marinating>().novels) } } }
                         composable<Screen.Later> { Place { Page { LaterScreen(it.toRoute<Screen.Later>().novels) } } }
+                        composable<Screen.Finished> { Place { Page { FinishedScreen() } } }
                         composable<Screen.Dropped> { Place { Page { DroppedScreen(it.toRoute<Screen.Dropped>().novels) } } }
                         composable<Screen.Pick> { Place { Page { PickScreen(it.toRoute<Screen.Pick>().link) } } }
                         composable<Screen.SourceSettings> { Place { Page { SourceSettingsScreen(it.toRoute<Screen.SourceSettings>().sourceId) } } }

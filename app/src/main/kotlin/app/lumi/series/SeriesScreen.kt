@@ -165,7 +165,7 @@ fun SeriesScreen(seriesId: Long) {
                     if (s.marinating) Notice("Marinating. $unread of ${count(s.goal, "chapter")} saved up.", Modifier.padding(bottom = 16.dp), "Stop") { act.follow(s) }
                     else if (s.dropped) Notice("You dropped it ${ago(s.droppedAt).lowercase()}.", Modifier.padding(bottom = 16.dp), "Pick it up") { act.follow(s) }
                     if (s.inLibrary) {
-                        if (!missing) ReadButton(list, model.loading) { shell.open(Screen.Reader(it.id)) }
+                        if (!missing) ReadButton(list, s.ended, model.loading) { shell.open(Screen.Reader(it.id)) }
                         Toggles(s, act, addFile.takeIf { !missing })
                     } else if (!missing) {
                         // Below each other with large letters.
@@ -288,7 +288,7 @@ private fun Hero(s: Series, ink: Boolean, soaked: Float, onBack: () -> Unit, onM
 }
 
 @Composable
-private fun ReadButton(chapters: List<Chapter>, loading: Boolean, onRead: (Chapter) -> Unit) {
+private fun ReadButton(chapters: List<Chapter>, ended: Boolean, loading: Boolean, onRead: (Chapter) -> Unit) {
     val next = remember(chapters) { chapters.nextUp() }
     val wide = Modifier.fillMaxWidth().padding(bottom = 10.dp)
     when {
@@ -296,7 +296,7 @@ private fun ReadButton(chapters: List<Chapter>, loading: Boolean, onRead: (Chapt
             val word = if (next.started) "Continue" else if (chapters.any { it.read }) "Read" else "Start"
             SlantButton("$word ${next.short}", { onRead(next) }, wide, icon = Icons.Play)
         }
-        chapters.isNotEmpty() -> SlantButton("Caught up. Read again from ${chapters.first().numberText ?: "the start"}", { onRead(chapters.first()) }, wide, kind = ButtonKind.Soft)
+        chapters.isNotEmpty() -> SlantButton("${if (ended) "Finished" else "Caught up"}. Read again from ${chapters.first().numberText ?: "the start"}", { onRead(chapters.first()) }, wide, kind = ButtonKind.Soft)
         loading -> SlantButton("Loading chapters", {}, wide, kind = ButtonKind.Soft, enabled = false)
     }
 }

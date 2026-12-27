@@ -275,7 +275,7 @@ private fun OwnRow(card: SeriesCard, onClick: () -> Unit) {
         if (s.novel) BookArt(s, frame, drawn) else SeriesArt(s, frame, drawn)
         Column(Modifier.weight(1f)) {
             Txt(s.title, Modifier.padding(bottom = 3.dp), anek(18f, 700, lineHeight = 1.2f), maxLines = 3)
-            Txt(if (s.dropped) "Dropped" else if (s.later) "Saved for later" else if (s.marinating) "Marinating, ${card.unread} of ${s.goal}" else if (s.ready) "${card.unread} ready" else if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.caughtUp) "Caught up" else "${card.unread} to read", style = LumiType.small, color = Lumi.colors.ink2)
+            Txt(if (s.dropped) "Dropped" else if (s.later) "Saved for later" else if (s.marinating) "Marinating, ${card.unread} of ${s.goal}" else if (s.ready) "${card.unread} ready" else if (card.fresh > 0) count(card.fresh, "new chapter") else if (card.finished) "Finished" else if (card.caughtUp) "Caught up" else "${card.unread} to read", style = LumiType.small, color = Lumi.colors.ink2)
         }
         Icon(Icons.Next, color = Lumi.colors.ink2)
     }

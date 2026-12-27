@@ -4,7 +4,9 @@ import app.lumi.data.Series
 import app.lumi.library.Idea
 import app.lumi.library.PanelKind
 import app.lumi.library.layOutIdeas
+import app.lumi.library.cutPage
 import app.lumi.library.layOutLibrary
+import app.lumi.library.placeRows
 import app.lumi.library.room
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,6 +23,16 @@ class PageLayoutTest {
             val p = page(all)
             assertEquals(all.map { it.name }.toSet(), (p.lit + p.ink).flatMap { r -> r.panels.map { it.item.name } }.toSet())
             assertEquals(all.size, (p.lit + p.ink).sumOf { it.panels.size })
+        }
+    }
+
+    @Test fun everyPlaceAtTheEndGetsAPanel() {
+        for (n in 0..4) {
+            val rows = placeRows(n)
+            val quads = cutPage(360f, rows).flatten()
+            assertEquals(n, quads.size)
+            assertTrue(quads.all { it.x >= -.01f && it.x + it.width <= 360.01f && it.width > 170f })
+            assertEquals("the page ends straight", 0f, rows.lastOrNull()?.skew ?: 0f)
         }
     }
 

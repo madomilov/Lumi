@@ -204,7 +204,7 @@ private fun Seam(at: () -> Float) {
 
 @Composable
 private fun Page(model: LibraryModel, all: List<SeriesCard>, half: Half) {
-    val (cards, away) = remember(all) { all.partition { it.series.onPage } }
+    val (cards, away) = remember(all) { all.partition { it.series.onPage && !it.finished } }
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
     val act = remember(shell) { SeriesActions(parts, shell) }
@@ -273,7 +273,7 @@ private fun Page(model: LibraryModel, all: List<SeriesCard>, half: Half) {
                         }
                     }
                 }
-                if (found.isEmpty()) item(key = "nothing left") { NothingLeft(now?.looking == true, all = cards.isNotEmpty()) }
+                if (found.isEmpty()) item(key = "nothing left") { NothingLeft(now?.looking == true, all = all.any { it.series.onPage }) }
             }
             item(key = "caught up") { CaughtUpHead(page.ink.isNotEmpty(), if (hero == null) ideas.overhang else page.overhang) }
             items(page.ink, key = { "ink ${it.panels.first().item.series.id}" }) { RowOf(it) }
@@ -331,7 +331,7 @@ private fun CaughtUpHead(some: Boolean, overhang: Float) {
     ) {
         Column(Modifier.weight(1f)) {
             Txt(if (some) "Caught up" else "Nothing caught up yet", Modifier.semantics { heading() }, LumiType.heading)
-            Txt(if (some) "Waiting for new chapters." else "Series you finish turn to ink here.", Modifier.padding(top = 3.dp), LumiType.small, Lumi.colors.ink2)
+            Txt(if (some) "Waiting for new chapters." else "Series wait here for new chapters.", Modifier.padding(top = 3.dp), LumiType.small, Lumi.colors.ink2)
         }
         CheckNow()
     }
