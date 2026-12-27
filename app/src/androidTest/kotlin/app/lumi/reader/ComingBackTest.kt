@@ -60,9 +60,8 @@ class ComingBackTest {
 
     private fun waitFor(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
-    @Test fun theChapterOnScreenIsTheOneThatComesBack() {
-        val (one, _) = chapters()
-        val tester = StateRestorationTester(rule)
+    /** Opens the first one and goes on to the second. */
+    private fun open(tester: StateRestorationTester, one: Chapter) {
         tester.setContent {
             val nav = rememberNavController()
             // Gone with the process, unlike what's saved.
@@ -75,7 +74,29 @@ class ComingBackTest {
         rule.onNodeWithContentDescription("Next:", substring = true).performClick()
         waitFor("2 of 2")
         rule.waitForIdle()
+    }
+
+    @Test fun theChapterOnScreenIsTheOneThatComesBack() {
+        val tester = StateRestorationTester(rule)
+        open(tester, chapters().first())
         tester.emulateSavedInstanceStateRestore()
         waitFor("2 of 2")
+    }
+
+    @Test fun aChapterThatGotAnotherAddressComesBackToo() {
+        val (one, two) = chapters()
+        val tester = StateRestorationTester(rule)
+        open(tester, one)
+        // As a refresh does it: a new entry takes the place of the old one.
+        val new = runBlocking {
+            val db = parts.database.chapters()
+            db.delete(listOf(two.id))
+            db.insert(listOf(two.copy(id = 0, url = "/new2"))).single().also { parts.pages.downloadFolder(two).copyRecursively(parts.pages.downloadFolder(two.copy(id = it))) }
+        }
+        check(new != two.id)
+        rule.waitForIdle()
+        tester.emulateSavedInstanceStateRestore()
+        waitFor("2 of 2")
+        parts.pages.downloadFolder(two).deleteRecursively()
     }
 }

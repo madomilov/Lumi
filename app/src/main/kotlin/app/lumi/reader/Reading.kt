@@ -19,6 +19,7 @@ import app.lumi.data.Chapter
 import app.lumi.data.Series
 import app.lumi.data.after
 import app.lumi.data.before
+import app.lumi.data.now
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -187,6 +188,9 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
 
     fun after(chapter: Chapter): Chapter? = chapters.after(chapter)
     fun before(chapter: Chapter): Chapter? = chapters.before(chapter)
+
+    /** The number an open chapter has by now. It changes when its source gives the chapter another address. */
+    fun idOf(chapter: Chapter): Long = chapters.now(chapter)?.id ?: chapter.id
 
     /** Opens a chapter: scrolls to it if it's in the strip, adds it if it comes right after, or starts the strip again. */
     fun show(chapter: Chapter) {

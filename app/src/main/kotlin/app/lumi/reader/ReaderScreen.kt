@@ -105,7 +105,7 @@ fun <S : OpenChapter> ReaderFrame(
     val shell = LocalShell.current
     // Only the chapter matters to the bars, not every pixel scrolled.
     val section = strip.section ?: model.sections.firstOrNull()
-    LaunchedEffect(strip) { snapshotFlow { strip.section?.chapter?.id }.collect { if (it != null) onChapter(it) } }
+    LaunchedEffect(strip) { snapshotFlow { strip.section?.chapter?.let(model::idOf) }.collect { if (it != null) onChapter(it) } }
     Immersive(hideBars = !model.controls, keepOn = prefs.keepScreenOn || model.auto)
 
     val (back, front) = prefs.background.colours

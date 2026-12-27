@@ -417,6 +417,9 @@ private fun List<Chapter>.placeOf(chapter: Chapter): Int {
     return if (at >= 0) at else indexOf(standIn(chapter))
 }
 
+/** The same chapter as it is now, also when it got another address. Null if it's gone. */
+fun List<Chapter>.now(chapter: Chapter): Chapter? = getOrNull(placeOf(chapter))
+
 /** The chapter that took the place of one that's gone: from the same translator if there is one, and the nearest if a number is there twice. */
 private fun List<Chapter>.standIn(gone: Chapter): Chapter? = filter { it.number >= 0 && it.number == gone.number }
     .minWithOrNull(compareBy({ it.scanlator != gone.scanlator }, { abs(it.position - gone.position) }))
