@@ -302,7 +302,10 @@ class LibraryRepository(
 
     suspend fun savePlace(chapter: Chapter, page: Int, offset: Float, progress: Float) = db.withTransaction {
         val now = System.currentTimeMillis()
-        chapterDao.setPlace(chapter.id, page, offset, progress, now)
+        // While it was open, its source may have given it another address. Then a new entry has taken over from this one.
+        val id = if (chapterDao.get(chapter.id) != null) chapter.id
+        else chapterDao.of(chapter.seriesId).find { !it.read && it.number >= 0 && it.number == chapter.number }?.id ?: return@withTransaction
+        chapterDao.setPlace(id, page, offset, progress, now)
         seriesDao.setLastRead(chapter.seriesId, now)
     }
 
@@ -355,8 +358,20 @@ fun ahead(unread: List<Chapter>, place: Int?, n: Int): Ahead {
 }
 
 /** The next chapter to read. Skips other versions of the same one. */
-fun List<Chapter>.after(chapter: Chapter): Chapter? = drop(indexOfFirst { it.id == chapter.id } + 1).firstOrNull { !it.sameAs(chapter) }
-fun List<Chapter>.before(chapter: Chapter): Chapter? = take(indexOfFirst { it.id == chapter.id }.coerceAtLeast(0)).lastOrNull { !it.sameAs(chapter) }
+fun List<Chapter>.after(chapter: Chapter): Chapter? {
+    val at = placeOf(chapter)
+    return (if (at < 0) dropWhile { it.position < chapter.position } else drop(at + 1)).firstOrNull { !it.sameAs(chapter) }
+}
+fun List<Chapter>.before(chapter: Chapter): Chapter? {
+    val at = placeOf(chapter)
+    return (if (at < 0) takeWhile { it.position < chapter.position } else take(at)).lastOrNull { !it.sameAs(chapter) }
+}
+
+/** Where it is in the list. A chapter that's open in the reader can get another address meanwhile, and another id with it. -1 if it's gone. */
+private fun List<Chapter>.placeOf(chapter: Chapter): Int {
+    val at = indexOfFirst { it.id == chapter.id }
+    return if (at >= 0 || chapter.number < 0) at else indexOfFirst { it.number == chapter.number }
+}
 
 private fun Chapter.sameAs(other: Chapter) = number >= 0 && number == other.number
 

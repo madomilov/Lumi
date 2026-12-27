@@ -11,6 +11,7 @@ import app.lumi.data.LumiDatabase
 import app.lumi.data.LumiSettingsSerializer
 import app.lumi.data.Series
 import app.lumi.data.after
+import app.lumi.data.before
 import app.lumi.engine.Turns
 import app.lumi.updates.UpdateChecker
 import eu.kanade.tachiyomi.source.Source
@@ -145,5 +146,33 @@ class LibrarySafetyTest {
         db.series().update(db.series().get(id)!!.copy(checkedAt = System.currentTimeMillis() - 2 * 86_400_000L))
         series("B")
         assertEquals("after opening another series days later", 2, library.chaptersOnce(id).count { it.read })
+    }
+
+    @Test fun anOpenChapterKeepsItsPlaceWhenItsAddressChanges() = runBlocking {
+        val id = series()
+        val open = library.chaptersOnce(id)[4]
+        library.savePlace(open, 5, .3f, .4f)
+        site.list = site.list.map { if (it.second == 5f) it.copy(first = "/new/5") else it }
+        library.refresh(id)
+
+        // The reader still holds the chapter it opened.
+        library.savePlace(open, 8, .3f, .7f)
+        val now = library.chaptersOnce(id)
+        assertEquals("/new/5", now[4].url)
+        assertEquals(8 to .7f, now[4].page to now[4].progress)
+        assertEquals(6f, now.after(open)?.number)
+        assertEquals(4f, now.before(open)?.number)
+    }
+
+    @Test fun afterAndBeforeAChapterThatIsGone() = runBlocking {
+        site.list = site.chapters(1..3) + Triple("/extra", -1f, "A") + site.chapters(4..6)
+        val id = series()
+        val open = library.chaptersOnce(id)[3]
+        site.list = site.chapters(1..6)
+        library.refresh(id)
+
+        val now = library.chaptersOnce(id)
+        assertEquals(4f, now.after(open)?.number)
+        assertEquals(3f, now.before(open)?.number)
     }
 }
