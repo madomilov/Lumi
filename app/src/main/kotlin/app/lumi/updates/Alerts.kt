@@ -31,16 +31,13 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 
-/** What an alert says and opens. */
-class Alert(val series: Series, val text: String, val opens: Screen) {
-    /** How often the library was replaced until then. */
-    internal val library = Alerts.libraries
-}
+/** What an alert says and opens. [library] is how often the library had been replaced when it was found. */
+class Alert(val series: Series, val text: String, val opens: Screen, val library: Int = Alerts.libraries)
 
 /**
  * @param unread how many chapters of the series aren't read, with the new ones
  */
-fun alertFor(series: Series, chapters: List<Chapter>, unread: Int): Alert {
+fun alertFor(series: Series, chapters: List<Chapter>, unread: Int, library: Int = Alerts.libraries): Alert {
     val some = chapters.sortedBy { it.position }.once()
     val one = some.singleOrNull()
     val text = when {
@@ -52,12 +49,12 @@ fun alertFor(series: Series, chapters: List<Chapter>, unread: Int): Alert {
         else -> count(some.size, "new chapter")
     }
     // Someone who's behind would skip chapters, and be spoiled, if this opened the new one.
-    return Alert(series, text, if (unread <= some.size) Screen.Reader(some.first().id) else Screen.Series(series.id))
+    return Alert(series, text, if (unread <= some.size) Screen.Reader(some.first().id) else Screen.Series(series.id), library)
 }
 
 /** The one alert a marinating series gives. */
-fun readyAlert(series: Series, unread: Int) =
-    Alert(series, "${if (series.ended) "The story is over" else "Done marinating"}. ${count(unread, "chapter")} to read in one go", Screen.Series(series.id))
+fun readyAlert(series: Series, unread: Int, library: Int = Alerts.libraries) =
+    Alert(series, "${if (series.ended) "The story is over" else "Done marinating"}. ${count(unread, "chapter")} to read in one go", Screen.Series(series.id), library)
 
 /** Notifications about new chapters. */
 class Alerts(private val context: Context) {
@@ -93,10 +90,17 @@ class Alerts(private val context: Context) {
                 manager.notify(a.series.id.toInt(), ready)
             }
         }
-        if (alerts.any { it.library != libraries }) return
+        synchronized(Alerts) {
+            if (alerts.any { it.library != libraries }) return
+            summary(titles.values)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun summary(titles: Collection<String>) {
         if (titles.size > 1) {
             val all = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_alert)
-                .setContentTitle("New chapters in ${titles.size} series").setContentText(titles.values.joinToString())
+                .setContentTitle("New chapters in ${titles.size} series").setContentText(titles.joinToString())
                 .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true).setContentIntent(opening(Screen.Library, 0)).build()
             manager.notify(SUMMARY, all)
         } else {
@@ -129,7 +133,7 @@ class Alerts(private val context: Context) {
         private const val SUMMARY = -1
 
         /** Goes up when a restored backup takes the library's place, so that an alert about the old one isn't shown any more. */
-        @Volatile internal var libraries = 0
+        @Volatile var libraries = 0
             private set
 
         /** Whether Lumi still has to ask before it may show alerts. */

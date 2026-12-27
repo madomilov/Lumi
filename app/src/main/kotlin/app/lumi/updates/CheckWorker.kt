@@ -22,9 +22,9 @@ class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val parts = applicationContext.lumi
         parts.checker.check { result ->
             if (parts.settings.data.first().alerts) {
-                val new = result.found.filter { it.series.alerts }.map { f -> alertFor(f.series, f.chapters, parts.database.chapters().unread(f.series.id)) }
+                val new = result.found.filter { it.series.alerts }.map { f -> alertFor(f.series, f.chapters, parts.database.chapters().unread(f.series.id), result.library) }
                 // The user asked to be told, so its own switch doesn't matter here.
-                parts.alerts.show(result.ready.map { readyAlert(it.series, it.unread) } + new)
+                parts.alerts.show(result.ready.map { readyAlert(it.series, it.unread, result.library) } + new)
             }
         }
         // Done here and not left to the running app, because Android may end it as soon as this is over.

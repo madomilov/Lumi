@@ -34,8 +34,8 @@ class UpdateChecker(
     /** A marinating series with enough chapters now, or whose story is over. */
     class Ready(val series: Series, val unread: Int)
 
-    /** [silent] are the names of sources that didn't answer. New chapters of marinating series aren't in [found]. */
-    class Result(val found: List<Found>, val silent: Set<String>, val asked: Int, val ready: List<Ready> = emptyList())
+    /** [library] is for [Alert]. [silent] are the names of sources that didn't answer. New chapters of marinating series aren't in [found]. */
+    class Result(val found: List<Found>, val silent: Set<String>, val asked: Int, val ready: List<Ready> = emptyList(), val library: Int = Alerts.libraries)
 
     private val lock = Mutex()
     private val _running = MutableStateFlow(false)
@@ -65,6 +65,8 @@ class UpdateChecker(
                         if (s.id !in stopped.readyBefore && ready.none { it.id == s.id }) ready += s
                     }
                 }
+                // Before looking once more, so that a backup that's restored from here on can't get alerts of the old library.
+                val asOf = Alerts.libraries
                 val result = Result(
                     // A slow source can take minutes. Meanwhile the user may have read it, dropped it or wanted no more alerts.
                     found.mapNotNull { (s, some) ->
@@ -72,7 +74,7 @@ class UpdateChecker(
                         some.mapNotNull { c -> db.chapters().get(c.id)?.takeIf { it.url == c.url && !it.read } }.takeIf { it.isNotEmpty() }?.let { Found(now, it) }
                     },
                     answers.flatMapTo(sortedSetOf()) { it.silent }, answers.sumOf { it.asked },
-                    ready.mapNotNull { s -> s.now()?.takeIf { it.pace == Pace.Marinating && it.ready }?.let { Ready(it, db.chapters().unread(it.id)) } },
+                    ready.mapNotNull { s -> s.now()?.takeIf { it.pace == Pace.Marinating && it.ready }?.let { Ready(it, db.chapters().unread(it.id)) } }, asOf,
                 )
                 if (tell != null) tell(result) else result.found.flatMap { it.chapters }.map { it.id }.chunked(900).forEach { db.chapters().told(it) }
                 settings.updateData { it.copy(lastCheckAt = System.currentTimeMillis()).let { s -> if (tell != null) s.copy(checkingSince = 0, readyBefore = emptySet()) else s } }

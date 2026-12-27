@@ -1,5 +1,12 @@
 package app.lumi.data
 
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.Source
+import app.lumi.updates.alertFor
+import app.lumi.updates.UpdateChecker
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assume.assumeTrue
 import kotlinx.coroutines.flow.first
@@ -333,5 +340,32 @@ class BackupSafetyTest {
         backups.restore(saved.inputStream())
         assertEquals("B", db.series().get(1)!!.title)
         assertEquals("the source stays", 1, sources.files().size)
+    }
+
+    /** The library is replaced after a check looked, and before its alert is made. */
+    @Test fun whatACheckFoundInTheOldLibraryIsNotToldAfterARestore() = runBlocking {
+        val alerts = app.lumi.alerts
+        assumeTrue("Notifications are blocked on this device", alerts.allowed)
+        val site = object : Source {
+            override val id = 99L
+            override val name = "Fake"
+            override val supportsLatest = false
+            override suspend fun getPopularManga(page: Int) = MangasPage(emptyList(), false)
+            override suspend fun getLatestUpdates(page: Int) = getPopularManga(page)
+            override suspend fun getSearchManga(page: Int, query: String, filters: FilterList) = getPopularManga(page)
+            override suspend fun getPageList(chapter: SChapter) = emptyList<Page>()
+            override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) =
+                SMangaUpdate(manga, listOf(2, 1).map { n -> SChapter.create().apply { url = "/$n"; name = "Chapter $n"; chapter_number = n.toFloat() } })
+        }
+        db.series().insert(Series(id = 9033, sourceId = 99, url = "/a", title = "A", inLibrary = true, checkedAt = 1))
+        db.chapters().insert(listOf(Chapter(id = 1, seriesId = 9033, url = "/1", name = "Chapter 1", number = 1f, read = true)))
+        val checker = UpdateChecker(db, LibraryRepository(db, { site }, { _, _ -> false }, Turns()), { site }, settings)
+        checker.check { result ->
+            val found = result.found.single()
+            alerts.clear()
+            alerts.show(listOf(alertFor(found.series, found.chapters, 1, result.library)))
+        }
+        delay(1_000)
+        assertFalse(app.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == 9033 })
     }
 }
