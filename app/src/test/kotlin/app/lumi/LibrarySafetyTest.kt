@@ -27,11 +27,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -239,5 +242,80 @@ class LibrarySafetyTest {
     @Test fun chaptersWithoutANumberCountOneByOne() = runBlocking {
         site.list = listOf(Triple("/x", -1f, "A"), Triple("/y", -1f, "A"), Triple("/1", 1f, "A"), Triple("/b/1", 1f, "B"))
         assertEquals(3, db.chapters().unread(series()))
+    }
+
+    /** Two series: A is caught up and has chapter 7 now, and B never gets an answer. */
+    private suspend fun oneFastOneSlow(): Long {
+        val id = caughtUp("A")
+        caughtUp("B")
+        site.slow = "/B"
+        site.list += Triple("/7", 7f, "A")
+        return id
+    }
+
+    @Test fun whatAStoppedCheckFoundIsToldByTheNextOne() = runBlocking {
+        val id = oneFastOneSlow()
+        val stopped = async { checker.check { } }
+        withTimeout(5_000) { site.asked.await() }
+        while (library.chaptersOnce(id).none { it.fresh }) delay(10)
+        stopped.cancelAndJoin()
+        site.go.complete(Unit)
+
+        val told = mutableListOf<UpdateChecker.Result>()
+        withTimeout(5_000) { checker.check { told += it } }
+        assertEquals(listOf("A", "B"), told.single().found.map { it.series.title }.sorted())
+        assertEquals("only once", 0, checker.check { }.found.size)
+    }
+
+    @Test fun newsThatCouldNotBeToldAreToldLater() = runBlocking {
+        caughtUp()
+        site.list += Triple("/7", 7f, "A")
+        runCatching { checker.check { error("Android stops it here") } }
+        assertEquals(listOf(7f), checker.check { }.found.single().chapters.map { it.number })
+        assertTrue(checker.check { }.found.isEmpty())
+    }
+
+    @Test fun aMarinatingSeriesThatGotReadyInAStoppedCheckIsTold() = runBlocking {
+        val id = caughtUp()
+        library.marinate(id, goal = 1)
+        site.list += Triple("/7", 7f, "A")
+        runCatching { checker.check { error("Android stops it here") } }
+        assertEquals(listOf(id), checker.check { }.ready.map { it.series.id })
+        assertTrue(checker.check { }.ready.isEmpty())
+    }
+
+    @Test fun whatTheUserDidDuringACheckCounts() = runBlocking {
+        val id = oneFastOneSlow()
+        val check = async { checker.check() }
+        withTimeout(5_000) { site.asked.await() }
+        while (library.chaptersOnce(id).none { it.fresh }) delay(10)
+        library.drop(id)
+        site.go.complete(Unit)
+        assertFalse("a dropped series", check.await().found.any { it.series.id == id })
+    }
+
+    @Test fun aChapterReadDuringTheCheckIsNoNews() = runBlocking {
+        val id = oneFastOneSlow()
+        val check = async { checker.check() }
+        withTimeout(5_000) { site.asked.await() }
+        while (library.chaptersOnce(id).none { it.fresh }) delay(10)
+        library.markRead(library.chaptersOnce(id))
+        site.go.complete(Unit)
+        assertFalse(check.await().found.any { it.series.id == id })
+    }
+
+    @Test fun checkingByHandLeavesTheAlertsToTheNextCheck() = runBlocking {
+        caughtUp()
+        site.list += Triple("/7", 7f, "A")
+        runCatching { checker.check { error("Android stops it here") } }
+        assertTrue("it's in the library already", checker.check().found.isEmpty())
+        assertEquals(listOf(7f), checker.check { }.found.single().chapters.map { it.number })
+    }
+
+    @Test fun whatWasFoundByHandIsNotToldLater() = runBlocking {
+        caughtUp()
+        site.list += Triple("/7", 7f, "A")
+        assertEquals(1, checker.check().found.size)
+        assertTrue(checker.check { }.found.isEmpty())
     }
 }

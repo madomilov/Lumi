@@ -167,6 +167,10 @@ interface ChapterDao {
     """)
     fun watchUnread(): Flow<List<Chapter>>
 
+    /** New chapters of the library that turned up since [time] and aren't read. */
+    @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE s.inLibrary AND c.fresh AND NOT c.read AND c.foundAt >= :time ORDER BY c.seriesId, c.position")
+    suspend fun foundSince(time: Long): List<Chapter>
+
     @Query("SELECT COUNT(DISTINCT $ONE) FROM chapters c WHERE c.seriesId = :seriesId AND NOT c.read")
     suspend fun unread(seriesId: Long): Int
 

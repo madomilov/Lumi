@@ -20,11 +20,12 @@ import java.util.concurrent.TimeUnit
 class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val parts = applicationContext.lumi
-        val result = parts.checker.check()
-        if (parts.settings.data.first().alerts) {
-            val new = result.found.filter { it.series.alerts }.map { f -> alertFor(f.series, f.chapters, parts.database.chapters().unread(f.series.id)) }
-            // The user asked to be told, so its own switch doesn't matter here.
-            parts.alerts.show(result.ready.map { readyAlert(it.series, it.unread) } + new)
+        parts.checker.check { result ->
+            if (parts.settings.data.first().alerts) {
+                val new = result.found.filter { it.series.alerts }.map { f -> alertFor(f.series, f.chapters, parts.database.chapters().unread(f.series.id)) }
+                // The user asked to be told, so its own switch doesn't matter here.
+                parts.alerts.show(result.ready.map { readyAlert(it.series, it.unread) } + new)
+            }
         }
         // Done here and not left to the running app, because Android may end it as soon as this is over.
         parts.downloads.retry()

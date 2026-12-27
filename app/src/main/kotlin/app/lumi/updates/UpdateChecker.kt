@@ -18,6 +18,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -40,20 +41,50 @@ class UpdateChecker(
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
-    /** Different sources are asked at the same time, and one source one series at a time. A broken source doesn't stop the others. */
-    suspend fun check(): Result = lock.withLock {
+    /**
+     * Different sources are asked at the same time, and one source one series at a time. A broken source doesn't stop the others.
+     * When Android stops it before [tell] is done, the next check that tells something says what this one found. A check
+     * without [tell] is one the user is looking at, and leaves that to the others.
+     */
+    suspend fun check(tell: (suspend (Result) -> Unit)? = null): Result = lock.withLock {
         _running.value = true
         try {
-            val series = db.series().libraryOnce().filter { !it.ended && !it.resting }
+            val library = db.series().libraryOnce()
+            val series = library.filter { !it.ended && !it.resting }
+            val stopped = settings.data.first().takeIf { tell != null && it.checkingSince > 0 }
+            if (tell != null && stopped == null) settings.updateData { s -> s.copy(checkingSince = System.currentTimeMillis(), readyBefore = library.filter { it.ready }.mapTo(HashSet()) { it.id }) }
             coroutineScope {
                 val answers = series.groupBy { it.sourceId }.map { (id, some) -> async { ask(id, some) } }.awaitAll()
-                settings.updateData { it.copy(lastCheckAt = System.currentTimeMillis()) }
-                Result(answers.flatMap { it.found }, answers.flatMapTo(sortedSetOf()) { it.silent }, answers.sumOf { it.asked }, answers.flatMap { it.ready })
+                val found = answers.flatMap { it.found }.associateTo(LinkedHashMap()) { it.series to it.chapters }
+                val ready = answers.flatMapTo(LinkedHashSet()) { a -> a.ready.map { it.series } }
+                if (stopped != null) {
+                    val late = db.chapters().foundSince(stopped.checkingSince).groupBy { it.seriesId }
+                    for (s in library) {
+                        val known = found.keys.find { it.id == s.id }
+                        late[s.id]?.let { found[known ?: s] = (known?.let(found::getValue).orEmpty() + it).distinctBy { c -> c.id } }
+                        if (s.id !in stopped.readyBefore && ready.none { it.id == s.id }) ready += s
+                    }
+                }
+                val result = Result(
+                    // A slow source can take minutes. Meanwhile the user may have read it, dropped it or wanted no more alerts.
+                    found.mapNotNull { (s, some) ->
+                        val now = s.now()?.takeIf { !it.resting && it.pace != Pace.Marinating } ?: return@mapNotNull null
+                        some.mapNotNull { c -> db.chapters().get(c.id)?.takeIf { it.url == c.url && !it.read } }.takeIf { it.isNotEmpty() }?.let { Found(now, it) }
+                    },
+                    answers.flatMapTo(sortedSetOf()) { it.silent }, answers.sumOf { it.asked },
+                    ready.mapNotNull { s -> s.now()?.takeIf { it.pace == Pace.Marinating && it.ready }?.let { Ready(it, db.chapters().unread(it.id)) } },
+                )
+                tell?.invoke(result)
+                settings.updateData { it.copy(lastCheckAt = System.currentTimeMillis()).let { s -> if (tell != null) s.copy(checkingSince = 0, readyBefore = emptySet()) else s } }
+                result
             }
         } finally {
             _running.value = false
         }
     }
+
+    /** As it is now. Null when it left the library, or when a restored backup gave its number to another one. */
+    private suspend fun Series.now(): Series? = db.series().get(id)?.takeIf { it.inLibrary && it.sourceId == sourceId && it.url == url }
 
     private suspend fun ask(sourceId: Long, series: List<Series>): Result {
         val source = sourceOf(sourceId)?.takeIf { (it as? TextSource)?.onPhone != true } ?: return Result(emptyList(), emptySet(), 0)

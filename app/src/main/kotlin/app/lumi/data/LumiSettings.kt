@@ -34,6 +34,10 @@ data class LumiSettings(
     val alerts: Boolean = true,
     val checkEveryHours: Int = 6,
     val lastCheckAt: Long = 0,
+    /** When the check began that's running now, or that Android stopped in the middle. 0 once its news were told. */
+    val checkingSince: Long = 0,
+    /** The marinating series that were ready when it began. */
+    val readyBefore: Set<Long> = emptySet(),
     /** Lumi asks once whether it may show alerts. After that it's up to Settings. */
     val askedAboutAlerts: Boolean = false,
     val downloadsPaused: Boolean = false,
