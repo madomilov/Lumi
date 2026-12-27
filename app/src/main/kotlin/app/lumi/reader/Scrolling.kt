@@ -85,14 +85,14 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
                 when {
                     now == null || !s.ready || s.startAt != null -> false
                     strip.dragging || looking -> false
-                    now.section === s -> now.y + strip.screen * 1.01f >= s.height && s.complete && !s.untouched
+                    now.section === s -> now.y + strip.screen * 1.01f >= s.height && s.complete && s.untouched == null
                     else -> model.sections.indexOf(s) < model.sections.indexOf(now.section)
                 }
             }
         }.distinctUntilChanged().collect { it.forEach(model::finished) }
     }
     LaunchedEffect(strip) {
-        snapshotFlow { list.isScrollInProgress || moving() || strip.dragging }.filter { it }.collect { model.sections.forEach { it.untouched = false } }
+        snapshotFlow { list.isScrollInProgress || moving() || strip.dragging }.filter { it }.collect { model.sections.forEach { it.untouched = null } }
     }
     fun save() {
         val now = strip.now ?: return

@@ -125,4 +125,22 @@ class ExactPlaceTest {
         rule.runOnIdle { runBlocking { strip.list.scroll { scrollBy(-20f) }; strip.list.scroll { scrollBy(60f) } } }
         rule.waitUntil(5000) { saved().read }
     }
+
+    @Test fun aPageThatCameAfterAllShowsTheExactPlace() {
+        start(true)
+        val file = File(parts.app.cacheDir, "page-${System.nanoTime()}.png").apply { writeBytes(png(640)) }
+        try {
+            // As "Try again" does it once the page is there.
+            rule.runOnIdle { runBlocking { model.sections.first().images[4] = PageImage.read(4, file) } }
+            rule.waitForIdle()
+            rule.runOnIdle {
+                val at = model.sections.first().placeAt(strip.now!!.y)
+                assertTrue("page=${at.page} offset=${at.offset}", at.page == 4 && kotlin.math.abs(at.offset - .67f) < .02f)
+            }
+            rule.mainClock.advanceTimeBy(1500)
+            runBlocking { delay(800) }
+            val c = saved()
+            assertTrue("saved page=${c.page} offset=${c.pageOffset}", c.page == 4 && kotlin.math.abs(c.pageOffset - .67f) < .02f)
+        } finally { file.delete() }
+    }
 }

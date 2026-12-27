@@ -213,13 +213,23 @@ fun Strip(model: ReaderModel, strip: PageStrip, prefs: ReaderSettings, end: @Com
             strip.goTo(section, section.tops[start.page])
             val page = section.pages!!.pages[start.page]
             snapshotFlow { section.images[start.page] != null }.let { ready ->
-                val waiting = launch { page.state.filter { it is PageState.Failed }.first(); section.untouched = true; section.startAt = null }
+                val waiting = launch { page.state.filter { it is PageState.Failed }.first(); section.untouched = start; section.startAt = null }
                 ready.first { it }
                 waiting.cancel()
             }
             val image = section.images[start.page] ?: return@collectLatest
             strip.goTo(section, section.tops[start.page] + start.offset * image.height / image.width)
             section.startAt = null
+        }
+    }
+    // The same when that page came after all, with "Try again", and nobody scrolled away meanwhile.
+    LaunchedEffect(strip) {
+        snapshotFlow { model.sections.firstNotNullOfOrNull { s -> s.untouched?.let { at -> s.images[at.page]?.let { Triple(s, at, it) } } } }.collect {
+            val (section, at, image) = it ?: return@collect
+            strip.goTo(section, section.tops[at.page] + at.offset * image.height / image.width)
+            // Once it's there, so that nothing is saved on the way.
+            repeat(2) { withFrameNanos { } }
+            section.untouched = null
         }
     }
 
