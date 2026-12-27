@@ -37,6 +37,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import app.lumi.data.ReaderSettings
 import app.lumi.data.friendlyMessage
 import app.lumi.lumi
@@ -54,20 +58,23 @@ import app.lumi.ui.theme.LumiType
 
 /** Opens a chapter. What it looks like depends on whether it's pages or text. */
 @Composable
-fun ReaderScreen(chapterId: Long) {
+fun ReaderScreen(opened: Long) {
     val parts = LocalContext.current.lumi
+    // The chapter on screen, to come back to it when Android closed Lumi meanwhile.
+    var here by rememberSaveable { mutableLongStateOf(opened) }
+    val chapterId = remember { here }
     val saved by parts.reader.now.collectAsStateWithLifecycle()
     val prefs = saved ?: return
     val novel by produceState<Boolean?>(null) { value = parts.database.chapters().get(chapterId)?.let { parts.database.series().get(it.seriesId) }?.novel == true }
     when (novel) {
         null -> Box(Modifier.fillMaxSize().background(prefs.background.colours.first))
-        true -> TextScreen(chapterId, prefs)
-        false -> PagesScreen(chapterId, prefs)
+        true -> TextScreen(chapterId, prefs) { here = it }
+        false -> PagesScreen(chapterId, prefs) { here = it }
     }
 }
 
 @Composable
-private fun PagesScreen(chapterId: Long, prefs: ReaderSettings) {
+private fun PagesScreen(chapterId: Long, prefs: ReaderSettings, onChapter: (Long) -> Unit) {
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
     val model = viewModel { ReaderModel(parts, chapterId) }
@@ -77,7 +84,7 @@ private fun PagesScreen(chapterId: Long, prefs: ReaderSettings) {
     LaunchedEffect(section, model.controls, section?.images?.size) { if (model.controls) section?.let { model.makeThumbs(it) } }
 
     val frame = @Composable { PencilSketch(PageFrame, Modifier.fillMaxWidth().aspectRatio(412f / 560f)) }
-    ReaderFrame(model, strip, prefs, onSettings = { shell.showSheet(clear = true) { ReaderSettingsSheet() } }, map = { PagesMap(strip, it) }) {
+    ReaderFrame(model, strip, prefs, onChapter, onSettings = { shell.showSheet(clear = true) { ReaderSettingsSheet() } }, map = { PagesMap(strip, it) }) {
         if (model.sections.any { it.startAt != null }) frame()
         Strip(model, strip, prefs) { EndOfChapter(model, it, prefs, frame) }
     }
@@ -89,6 +96,7 @@ fun <S : OpenChapter> ReaderFrame(
     model: Reading<S>,
     strip: StripState<S>,
     prefs: ReaderSettings,
+    onChapter: (Long) -> Unit,
     onSettings: () -> Unit,
     map: @Composable (S) -> Unit,
     mapShown: Boolean = true,
@@ -97,6 +105,7 @@ fun <S : OpenChapter> ReaderFrame(
     val shell = LocalShell.current
     // Only the chapter matters to the bars, not every pixel scrolled.
     val section = strip.section ?: model.sections.firstOrNull()
+    LaunchedEffect(strip) { snapshotFlow { strip.section?.chapter?.id }.collect { if (it != null) onChapter(it) } }
     Immersive(hideBars = !model.controls, keepOn = prefs.keepScreenOn || model.auto)
 
     val (back, front) = prefs.background.colours

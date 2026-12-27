@@ -86,7 +86,7 @@ val ReaderBackground.words: Color
 /** The reader for novels. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TextScreen(chapterId: Long, prefs: ReaderSettings) {
+fun TextScreen(chapterId: Long, prefs: ReaderSettings, onChapter: (Long) -> Unit) {
     val parts = LocalContext.current.lumi
     val shell = LocalShell.current
     val fonts = LocalFontFamilyResolver.current
@@ -106,7 +106,7 @@ fun TextScreen(chapterId: Long, prefs: ReaderSettings) {
 
     val (paper, front) = prefs.background.colours
     ReaderFrame(
-        model, strip, prefs,
+        model, strip, prefs, onChapter,
         onSettings = { shell.showSheet(clear = true, low = true) { TextSettingsSheet() } },
         // It would lie on top of the text that the settings are changing.
         mapShown = !shell.sheetOpen,
