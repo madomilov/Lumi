@@ -553,6 +553,36 @@ class LibrarySafetyTest {
         assertEquals(listOf(7f), checker.check { }.found.singleOrNull()?.chapters?.map { it.number })
     }
 
+    @Test fun aNewTranslationDoesNotTakeTheDownloadOfTheOtherOne() = runBlocking {
+        val id = halfRead()
+        site.list = listOf(Triple("/1", 1f, "A"), Triple("/c2", 2f, "C"), Triple("/newa2", 2f, "A"), Triple("/b2", 2f, "B"))
+        library.refresh(id)
+        val (c, a) = library.chaptersOnce(id).drop(1)
+        assertEquals(halfway, a.kept())
+        assertEquals(listOf<Any>(0, 0f, 0f, DownloadState.None), c.kept())
+        assertFalse("it's the same chapter, so it isn't new", c.fresh)
+    }
+
+    @Test fun aTranslationThatComesLaterBelongsToItsSeason() = runBlocking {
+        site.list = listOf(twice[0], twice[2])
+        val id = series()
+        library.markRead(library.chaptersOnce(id).take(1))
+        site.list = twice
+        assertTrue(library.refresh(id).isEmpty())
+        assertEquals(listOf(true, true, false, false), library.chaptersOnce(id).map { it.read })
+    }
+
+    @Test fun aTranslatorWhoCatchesUpIsNoNews() = runBlocking {
+        site.list = twice.take(3)
+        val id = caughtUp()
+        site.list = twice
+        assertTrue(checker.check { }.found.isEmpty())
+        assertEquals(0, library.chaptersOnce(id).unread())
+        // The next season is news again, whoever has it first.
+        site.list = twice + Triple("/s3/b", 1f, "B")
+        assertEquals(listOf("/s3/b"), checker.check { }.found.single().chapters.map { it.url })
+    }
+
     @Test fun whatWasReadAtTheOtherSourceIsKeptToo() = runBlocking {
         val id = series()
         library.markRead(library.chaptersOnce(id).take(1))
@@ -580,5 +610,26 @@ class LibrarySafetyTest {
         library.markRead(listOf(open))
         assertEquals(listOf(false, false, true), library.chaptersOnce(id).map { it.read })
         assertEquals(library.chaptersOnce(id).last().id, library.idNow(open.id))
+    }
+
+    @Test fun aNewSeasonIsNewsAlsoFromAnotherTranslator() = runBlocking {
+        site.list = twice.take(1)
+        val id = caughtUp()
+        site.list = listOf(twice[0], twice[1], twice[3])
+        assertEquals(listOf("/s2/b"), checker.check { }.found.single().chapters.map { it.url })
+        assertEquals(listOf(true, true, false), library.chaptersOnce(id).map { it.read })
+    }
+
+    @Test fun aSeasonGoesOnWithTheTranslatorWhoIsLeft() = runBlocking {
+        site.list = twice.take(3)
+        val id = series()
+        val (a, b, next) = library.chaptersOnce(id)
+        library.markRead(listOf(a, b))
+        library.savePlace(next, page = 12, offset = .4f, progress = .6f)
+        site.list = listOf(twice[1], twice[3])
+        library.refresh(id)
+        val after = library.chaptersOnce(id)
+        assertEquals(listOf(true, false), after.map { it.read })
+        assertEquals(halfway.take(3), after[1].kept().take(3))
     }
 }

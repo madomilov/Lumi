@@ -166,10 +166,21 @@ class LibraryRepository(
             )
         }
         val urls = latest.mapTo(HashSet()) { it.url }
-        // Some sites change a chapter's address. The new one takes over what was read and where.
+        // Some sites change a chapter's address. The new one takes over what was read and where. Seasons that count from 1 again keep their order.
         val gone = old.filter { it.url !in urls || it.url !in byUrl }
         val goneByNumber = gone.filter { it.number >= 0 }.groupBy { it.number }
-        val origins = latest.filter { it.id == 0L }.let { new -> val nth = new.nth(); new.associate { it.url to it.origin(goneByNumber[it.number].orEmpty(), nth.getValue(it.url)) } }
+        val was = old.nth()
+        val place = latest.nth()
+        val origins = latest.filter { it.id == 0L }.let { new ->
+            val nth = new.nth()
+            val both = new.mapTo(HashSet()) { it.number to it.scanlator }
+            new.associate { c ->
+                // Its own translator's, one after the other. Of the others, the same one of all with its number, unless they have their own.
+                val (same, others) = goneByNumber[c.number].orEmpty().partition { it.scanlator == c.scanlator }
+                c.url to if (same.isNotEmpty()) same.at(c) { same.getOrNull(nth.getValue(c.url)) }
+                else others.filter { it.number to it.scanlator !in both }.groupBy { it.scanlator }.values.flatMap { by -> by.at(c) { by.find { was[it.url] == place[c.url] } } }
+            }
+        }
         // Downloaded chapters stay when the source drops them. Reading them still works. They keep their place in the list.
         val takenOver = origins.values.flatMapTo(HashSet()) { all -> all.map { it.id } }
         val orphans = gone.filter { it.download == DownloadState.Done && it.id !in takenOver }.map { if (sameSource) it else it.copy(url = "old:${it.id}") }
@@ -182,9 +193,9 @@ class LibraryRepository(
             latest = all.mapIndexed { i, c -> c.copy(position = i) }
         }
         val (known, new) = latest.partition { it.id != 0L }
-        val there = (old - gone.toSet()).filter { it.number >= 0 }.groupBy { it.number }
-        val nth = new.nth()
-        val moved = new.map { c -> origins.getValue(c.url).let { if (it.isEmpty()) c.asCopyOf(there[c.number].orEmpty()) else c.takeOver(it) } }
+        val nth = latest.nth()
+        val here = latest.mapNotNull { c -> if (c.id != 0L) c else origins.getValue(c.url).takeIf { it.isNotEmpty() }?.let { c.takeOver(it) } }.groupBy { it.number }
+        val moved = new.map { c -> here[c.number]?.find { it.url == c.url } ?: c.asCopyOf(here[c.number].orEmpty(), nth) }
             // Translations of one chapter that came together are told once.
             .let { all -> all.mapIndexed { i, c -> if (c.fresh && all.take(i).any { it.fresh && it.number >= 0 && it.number == c.number && it.scanlator != c.scanlator && nth[it.url] == nth[c.url] }) c.copy(fresh = false) else c } }
         chapterDao.update(known.filter { it != byUrl[it.url] })
@@ -206,16 +217,9 @@ class LibraryRepository(
         added.filter { it.id > 0 && it.fresh && origins.getValue(it.url).isEmpty() }
     }
 
-    /**
-     * What a new chapter was at its old address, from [gone], the ones with its number: the one from the same translator, or
-     * those of all others if there's none. Seasons that count from 1 again keep their order, so it's the [nth] of each.
-     */
-    private fun Chapter.origin(gone: List<Chapter>, nth: Int): List<Chapter> {
-        val same = gone.filter { it.scanlator == scanlator }
-        return (if (same.isNotEmpty()) listOf(same) else gone.groupBy { it.scanlator }.values)
-            // Without a translator, the same number twice is the same chapter twice.
-            .mapNotNull { by -> by.getOrNull(nth) ?: by.last().takeIf { scanlator == null || it.scanlator == null } }
-    }
+    /** Without a translator, the same number twice is the same chapter twice, so then any will do. */
+    private fun List<Chapter>.at(new: Chapter, find: () -> Chapter?): List<Chapter> =
+        listOfNotNull(find() ?: last().takeIf { new.scanlator == null || it.scanlator == null })
 
     /** Moves a marinating series to where it belongs, after its chapters changed. */
     private suspend fun settle(seriesId: Long) {
@@ -225,11 +229,15 @@ class LibraryRepository(
     }
 
     /**
-     * A chapter that's here already from another translator isn't new, and it's read if that one is. From the same one, the
-     * number says less: some sites count from 1 again in every season.
+     * A chapter that's [here] already from another translator isn't new, and it's read if that one is. Some sites count from 1
+     * again in every season, so it has to be the same one of those with its number, by [nth]. One that its own translator put
+     * before the others isn't compared, because then the order says nothing.
      */
-    private fun Chapter.asCopyOf(others: List<Chapter>) =
-        if (others.isEmpty() || others.any { it.scanlator == scanlator }) this else copy(read = others.any { it.read }, fresh = false)
+    private fun Chapter.asCopyOf(here: List<Chapter>, nth: Map<String, Int>): Chapter {
+        if (number < 0 || here.any { it.scanlator == scanlator && it.position > position }) return this
+        val others = here.filter { it.scanlator != scanlator && nth[it.url] == nth[url] }
+        return if (others.isEmpty()) this else copy(read = others.any { it.read }, fresh = false)
+    }
 
     /** Reading one translation counts for the others, and the place is the one where someone was last. */
     private fun Chapter.takeOver(old: List<Chapter>): Chapter {
