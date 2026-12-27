@@ -97,6 +97,8 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
         if (s.ready) model.save(s, s.placeAt(now.y.coerceIn(0f, s.height)), strip.progress(now))
     }
     LaunchedEffect(strip) { snapshotFlow { strip.now }.debounce(400).collect { save() } }
+    // Scrolling by itself never pauses, and Android may close Lumi without a word.
+    LaunchedEffect(strip) { snapshotFlow { strip.now }.sample(3_000).collect { if (model.auto) save() } }
     // Not for every pixel, because this only has to know which chapter it is and that someone is there.
     LaunchedEffect(strip) { snapshotFlow { strip.now }.sample(2_000).collect { model.seen(it?.section) } }
     val glass = LocalResources.current.displayMetrics.ydpi
