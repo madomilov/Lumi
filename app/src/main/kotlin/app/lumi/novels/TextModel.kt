@@ -84,6 +84,8 @@ class TextModel(parts: AppParts, chapterId: Long, private val fonts: FontFamily.
     /** How text looks on this screen. Null until that's known. */
     var look by mutableStateOf<Look?>(null)
         private set
+    /** The look being laid out right now, so chapters that load meanwhile don't settle on the old one. */
+    private var wanted by mutableStateOf<Look?>(null)
 
     init {
         start()
@@ -100,13 +102,13 @@ class TextModel(parts: AppParts, chapterId: Long, private val fonts: FontFamily.
         if (section.blocks.isEmpty()) throw IOException("There's no text in this chapter.")
         section.text = text
         while (true) {
-            val look = snapshotFlow { look }.filterNotNull().first()
-            val laid = lay(section, look)
+            val target = snapshotFlow { wanted ?: look }.filterNotNull().first()
+            val laid = lay(section, target)
             // The size of the text can change while this one is laid out.
-            if (look != this@TextModel.look) continue
+            if (target != (wanted ?: look)) continue
             val c = text.chapter
             if (resume && c.started) section.startAt = Place(c.page.coerceIn(laid.indices), c.pageOffset)
-            section.look = look
+            section.look = target
             section.laid = laid
             break
         }
@@ -125,13 +127,22 @@ class TextModel(parts: AppParts, chapterId: Long, private val fonts: FontFamily.
 
     /** Changes how the text looks. [swap] runs once every line has its new place, and has to call what it's given. */
     suspend fun restyle(new: Look, swap: (change: () -> Unit) -> Unit) {
-        if (look == new) return
-        val again = sections.filter { it.ready }.map { it to lay(it, new) }
+        if (look == new && wanted == new) return
+        wanted = new
+        val laid = LinkedHashMap<TextSection, List<Laid>>()
+        while (true) {
+            // A chapter can finish loading while the others are being laid out again.
+            val missing = sections.filter { it.ready && it.look != new && it !in laid }
+            if (missing.isEmpty()) break
+            missing.forEach { laid[it] = lay(it, new) }
+            if (wanted != new) return
+        }
         swap {
+            if (wanted != new) return@swap
             look = new
-            again.forEach { (section, laid) ->
+            laid.forEach { (section, lines) ->
                 section.look = new
-                section.laid = laid
+                section.laid = lines
             }
         }
     }
