@@ -32,7 +32,10 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 
 /** What an alert says and opens. */
-class Alert(val series: Series, val text: String, val opens: Screen)
+class Alert(val series: Series, val text: String, val opens: Screen) {
+    /** How often the library was replaced until then. */
+    internal val library = Alerts.libraries
+}
 
 /**
  * @param unread how many chapters of the series aren't read, with the new ones
@@ -70,7 +73,8 @@ class Alerts(private val context: Context) {
         get() = manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
     /** After a restore, the numbers in them can belong to other series and chapters. */
-    fun clear() {
+    fun clear() = synchronized(Alerts) {
+        libraries++
         system.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach { manager.cancel(it.id) }
     }
 
@@ -81,9 +85,15 @@ class Alerts(private val context: Context) {
         system.activeNotifications.filter { it.id != SUMMARY && it.notification.channelId == CHANNEL }
             .forEach { n -> n.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.let { titles[n.id] = it } }
         for (a in alerts) {
-            titles[a.series.id.toInt()] = a.series.title
-            manager.notify(a.series.id.toInt(), notification(a))
+            val ready = notification(a)
+            synchronized(Alerts) {
+                // It takes a moment to make one, and meanwhile a backup can bring another library.
+                if (a.library != libraries) return
+                titles[a.series.id.toInt()] = a.series.title
+                manager.notify(a.series.id.toInt(), ready)
+            }
         }
+        if (alerts.any { it.library != libraries }) return
         if (titles.size > 1) {
             val all = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_alert)
                 .setContentTitle("New chapters in ${titles.size} series").setContentText(titles.values.joinToString())
@@ -117,6 +127,10 @@ class Alerts(private val context: Context) {
         const val CHANNEL = "chapters"
         private const val GROUP = "chapters"
         private const val SUMMARY = -1
+
+        /** Goes up when a restored backup takes the library's place, so that an alert about the old one isn't shown any more. */
+        @Volatile internal var libraries = 0
+            private set
 
         /** Whether Lumi still has to ask before it may show alerts. */
         fun mustAsk(context: Context) = Build.VERSION.SDK_INT >= 33 &&

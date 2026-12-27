@@ -301,6 +301,23 @@ class BackupSafetyTest {
         withTimeout(5_000) { while (shown()) delay(50) }
     }
 
+    @Test fun anAlertThatIsLateDoesNotSurviveARestore() = runBlocking {
+        val alerts = app.lumi.alerts
+        assumeTrue("Notifications are blocked on this device", alerts.allowed)
+        fun shown() = app.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == 9032 }
+        val a = Series(id = 9032, sourceId = 99, url = "/a", title = "A")
+        val late = Alert(a, "Chapter 1 is out", Screen.Reader(1))
+        alerts.clear()
+        alerts.show(listOf(late))
+        delay(1_000)
+        assertFalse(shown())
+        // The next one shows as always.
+        alerts.show(listOf(Alert(a, "Chapter 1 is out", Screen.Reader(1))))
+        withTimeout(5_000) { while (!shown()) delay(50) }
+        alerts.clear()
+        withTimeout(5_000) { while (shown()) delay(50) }
+    }
+
     /** As when the phone is almost full: the backup is read, but there's no room to look into a source once more. */
     @Test fun aSourceThatCannotBeReadJustNowStays() = runBlocking {
         var full = false
