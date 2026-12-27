@@ -230,8 +230,9 @@ A night of looking for bugs. What Lumi does stayed the same, but a few things ha
 
 **New chapters**
 - **A second translation of a chapter you have isn't new**, and it's read if the first one is. Two translations count as one wherever Lumi counts chapters.
-- **The same number twice from the same translator is two chapters.** Some sites count from 1 again in every season. Reading one leaves the other alone, and both are counted, downloaded and opened. Two translations of such seasons go together in order, but only when both have as many of them. Otherwise nothing is guessed.
+- **The same number twice from the same translator is two chapters.** Some sites count from 1 again in every season. Reading one leaves the other alone, and both are counted, downloaded and opened. Two translations of such seasons go together in order, but only when both have as many of them. Otherwise nothing is guessed. A translation that comes later belongs to the season it's listed in, the first to the first.
 - **Without a translator's name nobody can tell.** Then reading one still marks both, as before, but a new one is told, because hiding a season is worse than one alert too many.
+- **Loading a series from another source keeps what was read at both.** Someone may have tried it there before, without adding it.
 - **A chapter that only got another address isn't new.** What was read and your place go along, even while it's open. If the same number is there more often than before, the last ones are new.
 - **What a check found is told later if Android stops it in the middle.** "Check now" doesn't clear that, but what it shows isn't told again.
 - **A series that waited in "Read later" starts without old news.** Only when its chapters were looked up within the last hour, the next one counts as new.
@@ -240,7 +241,7 @@ A night of looking for bugs. What Lumi does stayed the same, but a few things ha
 **Reading**
 - **The chapter map only looks around.** Going to the end with it doesn't mark the chapter as read.
 - **A chapter you pick from the list opens afresh**, at your place in it, and the one you leave stays as it was. "Next" still marks it as read.
-- **A page that's missing or damaged on the phone keeps its place**, and "Try again" loads it from the source. The exact place on it stays as it was until someone scrolls.
+- **A page that's missing or damaged on the phone keeps its place**, and "Try again" loads it from the source. The exact place on it stays as it was until someone scrolls, and Lumi goes there once the page is there.
 - **Lumi comes back to the chapter that was on screen** when Android closed it, not to the one that was opened first.
 - **A chapter that's marked as read outside the library is remembered**, like one that was opened.
 
