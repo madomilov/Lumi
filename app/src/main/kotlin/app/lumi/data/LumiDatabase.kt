@@ -28,13 +28,13 @@ abstract class LumiDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
 }
 
-/** The same chapter from two translators counts as one. Without a number, each is its own. */
+/** The same chapter from two translators counts as one, but a number that one of them uses twice is two chapters. Without a number, each is its own. */
 private const val ONE = "CASE WHEN c.number >= 0 THEN c.number ELSE -1 - c.id END"
 
 private const val CARD = """
     SELECT s.*,
-        (SELECT COUNT(DISTINCT $ONE) FROM chapters c WHERE c.seriesId = s.id AND NOT c.read) AS unread,
-        (SELECT COUNT(DISTINCT $ONE) FROM chapters c WHERE c.seriesId = s.id AND c.fresh AND NOT c.read) AS fresh,
+        (SELECT IFNULL(SUM(n), 0) FROM (SELECT MAX(n) AS n FROM (SELECT $ONE AS one, CASE WHEN c.scanlator IS NULL THEN 1 ELSE COUNT(*) END AS n FROM chapters c WHERE c.seriesId = s.id AND NOT c.read GROUP BY one, c.scanlator) GROUP BY one)) AS unread,
+        (SELECT IFNULL(SUM(n), 0) FROM (SELECT MAX(n) AS n FROM (SELECT $ONE AS one, CASE WHEN c.scanlator IS NULL THEN 1 ELSE COUNT(*) END AS n FROM chapters c WHERE c.seriesId = s.id AND c.fresh AND NOT c.read GROUP BY one, c.scanlator) GROUP BY one)) AS fresh,
         (SELECT COUNT(*) FROM chapters c WHERE c.seriesId = s.id) AS total,
         EXISTS (SELECT 1 FROM chapters c WHERE c.seriesId = s.id AND (c.read OR c.progress > 0)) AS begun
     FROM series s
@@ -171,7 +171,7 @@ interface ChapterDao {
     @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE s.inLibrary AND c.fresh AND NOT c.read AND c.foundAt >= :time ORDER BY c.seriesId, c.position")
     suspend fun foundSince(time: Long): List<Chapter>
 
-    @Query("SELECT COUNT(DISTINCT $ONE) FROM chapters c WHERE c.seriesId = :seriesId AND NOT c.read")
+    @Query("SELECT IFNULL(SUM(n), 0) FROM (SELECT MAX(n) AS n FROM (SELECT $ONE AS one, CASE WHEN c.scanlator IS NULL THEN 1 ELSE COUNT(*) END AS n FROM chapters c WHERE c.seriesId = :seriesId AND NOT c.read GROUP BY one, c.scanlator) GROUP BY one)")
     suspend fun unread(seriesId: Long): Int
 
     /** Queues everything of a series that isn't on the phone yet. */

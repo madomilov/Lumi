@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import app.lumi.engine.Turns
+import kotlin.math.abs
 import app.lumi.novels.isNovels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -333,16 +334,19 @@ class LibraryRepository(
         val now = System.currentTimeMillis()
         // While it was open, its source may have given it another address. Then a new entry has taken over from this one.
         val id = if (chapterDao.get(chapter.id) != null) chapter.id
-        else chapterDao.of(chapter.seriesId).find { !it.read && it.number >= 0 && it.number == chapter.number }?.id ?: return@withTransaction
+        else chapterDao.of(chapter.seriesId).filter { !it.read }.standIn(chapter)?.id ?: return@withTransaction
         chapterDao.setPlace(id, page, offset, progress, now)
         seriesDao.setLastRead(chapter.seriesId, now)
     }
 
-    /** Also marks other versions of the same chapter, which some sources list one after the other. */
+    /** Also marks what other translators made of the same chapter, which some sources list one after the other. */
     suspend fun markRead(chapters: List<Chapter>) = chapters.groupBy { it.seriesId }.forEach { (series, some) ->
         val ids = some.mapTo(HashSet()) { it.id }
-        val numbers = some.mapNotNullTo(HashSet()) { c -> c.number.takeIf { it >= 0 } }
-        chapterDao.of(series).filter { it.id in ids || it.number in numbers }.map { it.id }
+        val all = chapterDao.of(series)
+        // A number that one translator uses twice says nothing. Some sites count from 1 again in every season.
+        val twice = all.filter { it.scanlator != null }.groupBy { it.number to it.scanlator }.filterValues { it.size > 1 }.keys.mapTo(HashSet()) { it.first }
+        val numbers = some.mapNotNullTo(HashSet()) { c -> c.number.takeIf { it >= 0 && it !in twice } }
+        all.filter { it.id in ids || it.number in numbers }.map { it.id }
             .chunked(SQL_LIMIT).forEach { chapterDao.markRead(it) }
         // One that isn't in the library is only kept, and only in backups, once something of it was read.
         if (seriesDao.get(series)?.let { !it.inLibrary && it.lastReadAt == 0L } == true) seriesDao.setLastRead(series, System.currentTimeMillis())
@@ -379,13 +383,20 @@ class Ahead(val current: Chapter?, val next: List<Chapter>) {
     val all: List<Chapter> get() = listOfNotNull(current) + next
 }
 
-/** How many chapters aren't read. Two translations of one count once, as everywhere. */
-fun List<Chapter>.unread(): Int = filter { !it.read }.distinctBy { if (it.number >= 0) it.number else it.id }.size
+/** How many chapters aren't read. Two translations of one count once, as everywhere. The same rule as in the database. */
+fun List<Chapter>.unread(): Int = filter { !it.read }.groupBy { if (it.number >= 0) it.number else it.id }.values
+    .sumOf { same -> same.groupingBy { it.scanlator }.eachCount().maxOf { (by, n) -> if (by == null) 1 else n } }
+
+/** Without the copies that other translators made of a chapter that's in it already. */
+fun List<Chapter>.once(): List<Chapter> {
+    val by = HashMap<Float, String?>()
+    return filter { c -> c.number < 0 || c.number !in by && true.also { by[c.number] = c.scanlator } || c.scanlator != null && by[c.number] == c.scanlator }
+}
 
 /** [unread] are the unread chapters of one series in reading order, and [place] is where the user is. The same rule as [nextUp]. */
 fun ahead(unread: List<Chapter>, place: Int?, n: Int): Ahead {
     val from = if (place == null) 0 else unread.indexOfFirst { it.position >= place }.coerceAtLeast(0)
-    val rest = unread.drop(from).distinctBy { if (it.number >= 0) it.number else it.id }
+    val rest = unread.drop(from).once()
     val current = rest.firstOrNull()?.takeIf { it.started }
     return Ahead(current, (if (current != null) rest.drop(1) else rest).take(n))
 }
@@ -403,10 +414,15 @@ fun List<Chapter>.before(chapter: Chapter): Chapter? {
 /** Where it is in the list. A chapter that's open in the reader can get another address meanwhile, and another id with it. -1 if it's gone. */
 private fun List<Chapter>.placeOf(chapter: Chapter): Int {
     val at = indexOfFirst { it.id == chapter.id }
-    return if (at >= 0 || chapter.number < 0) at else indexOfFirst { it.number == chapter.number }
+    return if (at >= 0) at else indexOf(standIn(chapter))
 }
 
-private fun Chapter.sameAs(other: Chapter) = number >= 0 && number == other.number
+/** The chapter that took the place of one that's gone: from the same translator if there is one, and the nearest if a number is there twice. */
+private fun List<Chapter>.standIn(gone: Chapter): Chapter? = filter { it.number >= 0 && it.number == gone.number }
+    .minWithOrNull(compareBy({ it.scanlator != gone.scanlator }, { abs(it.position - gone.position) }))
+
+/** The same chapter from another translator, or from who knows whom. */
+private fun Chapter.sameAs(other: Chapter) = number >= 0 && number == other.number && (id == other.id || scanlator == null || scanlator != other.scanlator)
 
 /** "Chapter 12" as a short number, or null when the source doesn't give one. */
 val Chapter.numberText: String?

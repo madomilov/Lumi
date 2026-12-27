@@ -21,6 +21,7 @@ import app.lumi.data.Chapter
 import app.lumi.data.Series
 import app.lumi.data.count
 import app.lumi.data.numberText
+import app.lumi.data.once
 import app.lumi.data.short
 import app.lumi.data.title
 import app.lumi.ui.Screen
@@ -37,7 +38,7 @@ class Alert(val series: Series, val text: String, val opens: Screen)
  * @param unread how many chapters of the series aren't read, with the new ones
  */
 fun alertFor(series: Series, chapters: List<Chapter>, unread: Int): Alert {
-    val some = chapters.sortedBy { it.position }.distinctBy { if (it.number >= 0) it.number else it.id }
+    val some = chapters.sortedBy { it.position }.once()
     val one = some.singleOrNull()
     val text = when {
         one != null -> {
