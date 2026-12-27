@@ -215,7 +215,7 @@ Choices Claude made where PLAN.md and DESIGN.md left room. Say so if you want an
 - **A source that never says a story is over** leaves it under "Caught up". Finished series still aren't checked for new chapters, so a second season shows up when you open the series.
 - **"Change the picture" is in the menu there too**, because a finished series had it before, in its panel on the page.
 
-## More reliable (after 0.3.5)
+## More reliable (0.3.6)
 
 A night of looking for bugs. What Lumi does stayed the same, but a few things had to be decided for it.
 
