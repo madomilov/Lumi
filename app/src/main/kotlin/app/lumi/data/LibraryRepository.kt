@@ -158,7 +158,7 @@ class LibraryRepository(
         val urls = latest.mapTo(HashSet()) { it.url }
         // Some sites change a chapter's address. The new one takes over what was read and where.
         val gone = old.filter { it.url !in urls }
-        val goneByNumber = gone.filter { it.number >= 0 }.associateBy { it.number }
+        val goneByNumber = gone.filter { it.number >= 0 }.groupBy { it.number }
         // Downloaded chapters stay when the source drops them. Reading them still works. They keep their place in the list.
         val newNumbers = latest.filter { it.id == 0L && it.number >= 0 }.mapTo(HashSet()) { it.number }
         val orphans = gone.filter { it.download == DownloadState.Done && it.number !in newNumbers }
@@ -172,15 +172,24 @@ class LibraryRepository(
         }
         val (known, new) = latest.partition { it.id != 0L }
         val there = old.filter { it.number >= 0 && it.url in urls }.groupBy { it.number }
-        val moved = new.map { c -> goneByNumber[c.number]?.let { c.takeOver(it) } ?: c.asCopyOf(there[c.number].orEmpty()) }
+        val alike = new.groupBy { it.number to it.scanlator }
+        /** What a new chapter was at its old address: the one from the same translator, or all with its number if there's none. */
+        fun Chapter.origin(): List<Chapter> {
+            val all = goneByNumber[number].orEmpty()
+            val same = all.filter { it.scanlator == scanlator }
+            // Seasons that count from 1 again keep their order.
+            return if (same.size > 1) listOf(same.getOrElse(alike.getValue(number to scanlator).indexOfFirst { it.url == url }) { same.last() }) else same.ifEmpty { all }
+        }
+        val moved = new.map { c -> c.origin().let { if (it.isEmpty()) c.asCopyOf(there[c.number].orEmpty()) else c.takeOver(it) } }
         chapterDao.update(known.filter { it != byUrl[it.url] })
         val kept = orphans.mapTo(HashSet()) { it.id }
         chapterDao.delete(gone.filter { it.id !in kept }.map { it.id })
         val ids = chapterDao.insert(moved)
         val added = moved.zip(ids) { c, id -> c.copy(id = id) }
-        for (c in added) {
-            val old = goneByNumber[c.number]?.takeIf { it.download == DownloadState.Done } ?: continue
-            if (c.id > 0 && moveDownload(old, c)) chapterDao.setDownload(c.id, DownloadState.Done, old.bytes)
+        val away = HashSet<Long>()
+        for (c in added.filter { it.id > 0 }) {
+            val old = c.origin().find { it.download == DownloadState.Done && it.id !in away } ?: continue
+            if (moveDownload(old, c)) { away += old.id; chapterDao.setDownload(c.id, DownloadState.Done, old.bytes) }
         }
         if (firstTime) return@withTransaction emptyList()
         // One that only got another address was told about before, or will be.
@@ -201,10 +210,14 @@ class LibraryRepository(
     private fun Chapter.asCopyOf(others: List<Chapter>) =
         if (others.isEmpty() || others.any { it.scanlator == scanlator }) this else copy(read = others.any { it.read }, fresh = false)
 
-    private fun Chapter.takeOver(old: Chapter) = copy(
-        read = old.read, fresh = old.fresh, page = old.page, pageOffset = old.pageOffset,
-        progress = old.progress, readAt = old.readAt, foundAt = old.foundAt,
-    )
+    /** Reading one translation counts for the others, and the place is the one where someone was last. */
+    private fun Chapter.takeOver(old: List<Chapter>): Chapter {
+        val at = old.maxWith(compareBy({ it.started }, { it.readAt }))
+        return copy(
+            read = old.any { it.read }, fresh = old.all { it.fresh }, page = at.page, pageOffset = at.pageOffset,
+            progress = at.progress, readAt = at.readAt, foundAt = old.minOf { it.foundAt },
+        )
+    }
 
     /**
      * Adds a series to the library. [startAt] is the chapter the user is on: everything before it
