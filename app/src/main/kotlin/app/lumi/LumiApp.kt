@@ -107,7 +107,7 @@ class AppParts(val app: Application) {
         sources = sources.entries.filterNotNull().map { all -> all.filter { it.on && !it.source.isNovels }.map { it.source } },
         online = connection(app).map { it != Connection.None },
     )
-    val backups = Backups(app, database, settings, sources, downloads, pictures)
+    val backups = Backups(app, database, settings, sources, downloads, pictures, notes)
 
     init {
         Banners(database, aniList).start(scope)

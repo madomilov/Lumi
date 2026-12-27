@@ -2,6 +2,7 @@ package app.lumi.backup
 
 import app.lumi.data.OwnPictures
 import app.lumi.data.ReadingNote
+import app.lumi.data.ReadingNotes
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -73,6 +74,7 @@ class Backups(
     private val sources: SourceManager,
     private val downloads: Downloads,
     private val pictures: OwnPictures,
+    private val reading: ReadingNotes? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Mutex()
@@ -179,6 +181,7 @@ class Backups(
                 new.searches.forEach { db.searches().save(it) }
                 new.notes?.let { notes ->
                     db.notes().clear()
+                    reading?.replaced()
                     notes.chunked(500).forEach { db.notes().insertAll(it) }
                 }
                 // Before the sources, because many read their settings only once, when they start.

@@ -111,4 +111,15 @@ class NotesTest {
         assertFalse(OwnLook(named = false).untouched)
         assertFalse(OwnLook(x = .4f).untouched)
     }
+
+    @Test fun aNoteFromBeforeARestoreLeavesTheNewOnesAlone() {
+        notes.seen(series, chapter(1))
+        after(60) { notes.rest() }
+        val restored = saved().single().copy(title = "Another", chapter = "Prologue", seconds = 500)
+        runBlocking { dao.clear(); dao.insertAll(listOf(restored)) }
+        notes.replaced()
+        after(60) { notes.seen(series, chapter(1)) }
+        after(60) { notes.rest() }
+        assertEquals(listOf("Prologue" to 500, "Chapter 1" to 60), saved().map { it.chapter to it.seconds })
+    }
 }

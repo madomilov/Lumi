@@ -65,7 +65,7 @@ class ReadingNotes(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val date: () -> Long = System::currentTimeMillis,
 ) {
-    private class Open(val note: ReadingNote) { var time = 0L; var last = 0L; var way = 0f; var finished = false; var id = 0L; var saved: ReadingNote? = null }
+    private class Open(val note: ReadingNote, val era: Int) { var time = 0L; var last = 0L; var way = 0f; var finished = false; var id = 0L; var saved: ReadingNote? = null }
 
     private val open = HashMap<Long, Open>()
     private var now: Open? = null
@@ -77,16 +77,22 @@ class ReadingNotes(
     /** How far a chapter was scrolled before anyone looked which one is on screen. */
     private val early = HashMap<Long, Float>()
 
+    /** Goes up with every restore. */
+    @Volatile private var era = 0
+
     // One after the other, because the first save of a note gives it the number that the next ones need.
     private val line = Dispatchers.IO.limitedParallelism(1)
+
+    /** Other notes took the place of all these, with the same numbers. */
+    fun replaced() { era++ }
 
     /** [chapter] is on screen, and something just moved. */
     fun seen(series: Series, chapter: Chapter) {
         count()
         val time = clock()
-        val before = open[chapter.id]?.takeIf { time - it.last < SITTING }
+        val before = open[chapter.id]?.takeIf { time - it.last < SITTING && it.era == era }
         if (now != null && now !== before) now?.let(::save)
-        now = before ?: Open(ReadingNote(0, series.id, series.title, series.novel, chapter.name, chapter.number, date(), 0, false)).also { open[chapter.id] = it }
+        now = before ?: Open(ReadingNote(0, series.id, series.title, series.novel, chapter.name, chapter.number, date(), 0, false), era).also { open[chapter.id] = it }
         if (ended.remove(chapter.id)) now!!.finished = true
         early.remove(chapter.id)?.let { now!!.way += it }
         now!!.last = time
@@ -128,7 +134,7 @@ class ReadingNotes(
         val note = it.note.copy(seconds = (it.time / 1000).toInt(), finished = it.finished, metres = it.way)
         if (note.seconds < LEAST) return
         scope.launch(line) {
-            if (note == it.saved) return@launch
+            if (note == it.saved || it.era != era) return@launch
             if (it.id == 0L) it.id = dao.insert(note) else dao.update(note.copy(id = it.id))
             it.saved = note
         }
