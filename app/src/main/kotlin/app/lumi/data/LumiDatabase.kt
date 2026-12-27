@@ -214,7 +214,11 @@ interface ChapterDao {
     suspend fun update(chapters: List<Chapter>)
 
     @Query("DELETE FROM chapters WHERE id IN (:ids)")
-    suspend fun delete(ids: List<Long>)
+    suspend fun deleteSome(ids: List<Long>)
+
+    /** SQLite on Android 10 takes at most 999 values in one statement. */
+    @Transaction
+    suspend fun delete(ids: List<Long>) = ids.chunked(900).forEach { deleteSome(it) }
 
     @Query("UPDATE chapters SET page = :page, pageOffset = :offset, progress = :progress, readAt = :at WHERE id = :id")
     suspend fun setPlace(id: Long, page: Int, offset: Float, progress: Float, at: Long)
