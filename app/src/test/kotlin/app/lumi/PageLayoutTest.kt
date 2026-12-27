@@ -4,9 +4,8 @@ import app.lumi.data.Series
 import app.lumi.library.Idea
 import app.lumi.library.PanelKind
 import app.lumi.library.layOutIdeas
-import app.lumi.library.cutPage
 import app.lumi.library.layOutLibrary
-import app.lumi.library.placeRows
+import app.lumi.library.layOutPlaces
 import app.lumi.library.room
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,12 +27,21 @@ class PageLayoutTest {
 
     @Test fun everyPlaceAtTheEndGetsAPanel() {
         for (n in 0..4) {
-            val rows = placeRows(n)
-            val quads = cutPage(360f, rows).flatten()
-            assertEquals(n, quads.size)
-            assertTrue(quads.all { it.x >= -.01f && it.x + it.width <= 360.01f && it.width > 170f })
-            assertEquals("the page ends straight", 0f, rows.lastOrNull()?.skew ?: 0f)
+            val all = layOutPlaces(n, 360f)
+            assertEquals(n, all.quads.size)
+            assertTrue(all.quads.all { it.x >= -.01f && it.x + it.width <= 360.01f && it.width > 170f })
+            assertTrue(all.quads.all { it.y >= -.01f && it.y + it.height <= all.height })
+            val last = all.quads.lastOrNull() ?: continue
+            assertEquals("the page ends straight", last.bottomLeft.y, last.bottomRight.y, .01f)
         }
+    }
+
+    @Test fun ofThreePlacesTheFirstIsAsTallAsTheOthersTogether() {
+        val (tall, high, low) = layOutPlaces(3, 360f).quads
+        assertEquals(tall.y, high.y, .01f)
+        assertEquals(tall.y + tall.height, low.y + low.height, .01f)
+        assertTrue(high.bottomLeft.y < low.topLeft.y && high.bottomRight.y < low.topRight.y)
+        assertTrue(listOf(high, low).all { it.topLeft.x > tall.bottomRight.x && it.width > 170f })
     }
 
     @Test fun panelsStayOnThePageAndKeepTheirSize() {

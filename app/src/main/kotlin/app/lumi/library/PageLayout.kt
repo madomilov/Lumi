@@ -131,16 +131,39 @@ fun <T> layOutLibrary(items: List<T>, width: Float, tall: Float, unread: (T) -> 
 /** How far the cuts between the places at the end of the library lean. */
 internal const val PLACE_LEAN = 13f
 
-/** The rows for [places] panels at the end of the library: two of them are side by side, and an odd one gets the whole width. */
-internal fun placeRows(places: Int): List<RowSpec> {
-    fun pair(skew: Float, cut: Float = .52f) = RowSpec(214f, 2, skew, PLACE_LEAN, cut)
-    return when (places) {
+/** The panels at the end of the library, all from the same top left corner, and how high they are together. */
+internal class PlaceLayout(val height: Float, val quads: List<Quad>)
+
+/** Panels for [places] places. Two are side by side, four are two by two, and with three the first one is as tall as the other two together. */
+internal fun layOutPlaces(places: Int, width: Float): PlaceLayout {
+    val half = 214f
+    fun pair(skew: Float, cut: Float = .52f) = RowSpec(half, 2, skew, PLACE_LEAN, cut)
+    if (places == 3) return PlaceLayout(half * 2, threePlaces(width, half * 2))
+    val rows = when (places) {
         0 -> emptyList()
         1 -> listOf(RowSpec(176f, 1, 0f))
         2 -> listOf(pair(0f))
-        3 -> listOf(RowSpec(176f, 1, -9f), pair(0f))
         else -> listOf(pair(-9f), pair(0f, .48f))
     }
+    var y = 0f
+    val quads = cutPage(width, rows).flatMapIndexed { r, row -> row.map { it.down(y) }.also { y += rows[r].height } }
+    return PlaceLayout(y, quads)
+}
+
+private fun Quad.down(y: Float) = Offset(0f, y).let { Quad(topLeft + it, topRight + it, bottomRight + it, bottomLeft + it) }
+
+/** A tall panel on the left, and two on the right with a slanted cut between them. */
+private fun threePlaces(width: Float, height: Float, gutter: Float = 7f): List<Quad> {
+    val end = height - gutter
+    fun cut(y: Float) = width / 2 + PLACE_LEAN - 2 * PLACE_LEAN * y / end
+    fun left(y: Float) = Offset(cut(y) - gutter / 2, y)
+    fun right(y: Float) = Offset(cut(y) + gutter / 2, y)
+    val (high, low) = height / 2 - 9f to height / 2 + 9f
+    return listOf(
+        Quad(Offset(0f, 0f), left(0f), left(end), Offset(0f, end)),
+        Quad(right(0f), Offset(width, 0f), Offset(width, low - gutter), right(high - gutter)),
+        Quad(right(high), Offset(width, low), Offset(width, end), right(end)),
+    )
 }
 
 /** Suggestions take the place of the panels with something to read, and are cut the same way. */

@@ -206,21 +206,21 @@ fun PlacePanels(cards: List<SeriesCard>, width: Float, novels: Boolean, modifier
     val places = remember(cards) { cards.groupBy { it.place }.toSortedMap().toList() }
     if (places.isEmpty()) return
     val shell = LocalShell.current
-    val rows = remember(places.size) { placeRows(places.size) }
-    val quads = remember(rows, width) { cutPage(width, rows) }
-    Column(modifier.fillMaxWidth()) {
-        var next = 0
-        rows.forEachIndexed { r, row ->
-            Box(Modifier.fillMaxWidth().height(row.height.dp)) {
-                quads[r].forEach { q ->
-                    val (kind, some) = places[next++]
-                    when (kind) {
-                        PlaceKind.Later -> PlacePanel(q, "Read later", some.size, { shell.open(Screen.Later(novels)) }) { Queue(some.saved(), q) }
-                        PlaceKind.Marinating -> PlacePanel(q, "Marinating", some.size, { shell.open(Screen.Marinating(novels)) }) { Strips(some.nearest().take(3), q) }
-                        PlaceKind.Finished -> PlacePanel(q, "Finished", some.size, { shell.open(Screen.Finished) }) { Lineup(some, q) }
-                        PlaceKind.Dropped -> PlacePanel(q, "Dropped", some.size, { shell.open(Screen.Dropped(novels)) }) { Pile(some.latest().take(4), q) }
-                    }
+    val layout = remember(places.size, width) { layOutPlaces(places.size, width) }
+    Box(modifier.fillMaxWidth().height(layout.height.dp)) {
+        places.forEachIndexed { i, (kind, some) ->
+            val q = layout.quads[i]
+            // With three of them, the first is tall: always Read later or Marinating.
+            val tall = places.size == 3 && i == 0
+            when (kind) {
+                PlaceKind.Later -> PlacePanel(q, "Read later", some.size, { shell.open(Screen.Later(novels)) }) {
+                    if (tall) Stack(some.saved().take(3), q) { card, inset -> AnyArt(card.series, Modifier.fillMaxSize().bookmark(inset), Drawn.Colour) } else Queue(some.saved(), q)
                 }
+                PlaceKind.Marinating -> PlacePanel(q, "Marinating", some.size, { shell.open(Screen.Marinating(novels)) }) {
+                    if (tall) Stack(some.nearest().take(3), q) { card, _ -> Soaking(card) } else Strips(some.nearest().take(3), q)
+                }
+                PlaceKind.Finished -> PlacePanel(q, "Finished", some.size, { shell.open(Screen.Finished) }) { Lineup(some, q) }
+                PlaceKind.Dropped -> PlacePanel(q, "Dropped", some.size, { shell.open(Screen.Dropped(novels)) }) { Pile(some.latest().take(4), q) }
             }
         }
     }
@@ -245,7 +245,7 @@ private fun PlacePanel(q: Quad, name: String, size: Int, onOpen: () -> Unit, art
         )
         // A caption, in the corner where comics put them, so that nobody takes it for the title of a series.
         Row(
-            Modifier.padding(start = (maxOf(q.local[0].x, 0f) + if (q.x > 9f) 1f else 12f).dp, top = 12.dp).background(Color.White).border(LumiShape.border, Ink)
+            Modifier.padding(start = (maxOf(q.local[0].x, 0f) + if (q.x > 9f) 8f else 12f).dp, top = 12.dp).background(Color.White).border(LumiShape.border, Ink)
                 .padding(start = 11.dp, end = 11.dp, top = 7.dp, bottom = 4.dp).clearAndSetSemantics {},
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
@@ -255,7 +255,14 @@ private fun PlacePanel(q: Quad, name: String, size: Int, onOpen: () -> Unit, art
     }
 }
 
-/** A slice of each cover, with its colour as high as it is by now. */
+/** A cover with its colour as high as it is by now. */
+@Composable
+private fun Soaking(card: SeriesCard) {
+    val level = rising(card.soaked)
+    Soaked({ level.value }, Modifier.fillMaxSize()) { fill, drawn -> AnyArt(card.series, fill, drawn) }
+}
+
+/** A slice of each cover, side by side. */
 @Composable
 private fun Strips(cards: List<SeriesCard>, q: Quad) {
     val line = Lumi.colors.line
@@ -265,14 +272,30 @@ private fun Strips(cards: List<SeriesCard>, q: Quad) {
             val right = if (i < cards.lastIndex) 2 * PLACE_LEAN else 0f
             QuadShape(listOf(Offset(if (i > 0) 2 * PLACE_LEAN else 0f, 0f), Offset(step + 2 * PLACE_LEAN, 0f), Offset(step + 2 * PLACE_LEAN - right, q.height), Offset(0f, q.height)))
         }
-        val level = rising(card.soaked)
         // A single one is wider than its panel, and would be made to fit without this.
-        Box(Modifier.offset((i * step - PLACE_LEAN).dp).wrapContentWidth(Alignment.Start, unbounded = true).size((step + 2 * PLACE_LEAN).dp, q.height.dp).clip(cut)) {
-            Soaked({ level.value }, Modifier.fillMaxSize()) { fill, drawn -> AnyArt(card.series, fill, drawn) }
-        }
+        Box(Modifier.offset((i * step - PLACE_LEAN).dp).wrapContentWidth(Alignment.Start, unbounded = true).size((step + 2 * PLACE_LEAN).dp, q.height.dp).clip(cut)) { Soaking(card) }
     }
     Canvas(Modifier.fillMaxSize()) {
         for (i in 1 until cards.size) drawLine(line, Offset((i * step + PLACE_LEAN).dp.toPx(), 0f), Offset((i * step - PLACE_LEAN).dp.toPx(), size.height), LumiShape.artLine.toPx())
+    }
+}
+
+/** A slice of each cover, one above the other, for a tall panel. [art] is told how far the right edge of the panel leans in at its slice. */
+@Composable
+private fun Stack(cards: List<SeriesCard>, q: Quad, art: @Composable (SeriesCard, Float) -> Unit) {
+    val line = Lumi.colors.line
+    val step = q.height / cards.size
+    val slant = 8f
+    cards.forEachIndexed { i, card ->
+        val top = if (i > 0) i * step - slant else 0f
+        val low = if (i < cards.lastIndex) (i + 1) * step + slant else q.height
+        val cut = remember(q, cards.size, i) {
+            QuadShape(listOf(Offset(0f, if (i > 0) 2 * slant else 0f), Offset(q.width, 0f), Offset(q.width, low - top - if (i < cards.lastIndex) 2 * slant else 0f), Offset(0f, low - top)))
+        }
+        Box(Modifier.offset(y = top.dp).size(q.width.dp, (low - top).dp).clip(cut)) { art(card, (q.local[1].x - q.local[2].x) * (top + 36f) / q.height) }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        for (i in 1 until cards.size) drawLine(line, Offset(0f, (i * step + slant).dp.toPx()), Offset(size.width, (i * step - slant).dp.toPx()), LumiShape.artLine.toPx())
     }
 }
 
@@ -285,20 +308,22 @@ private fun Pile(cards: List<SeriesCard>, q: Quad) = cards.forEachIndexed { i, c
     Fallen(card.series, Modifier.offset((q.width / 2 - 47 + x).dp, y.dp).size(94.dp, 141.dp).rotate(turn))
 }
 
+/** A bookmark that hangs in from the top, [inset] dp further from the right edge than usual. */
+private fun Modifier.bookmark(inset: Float = 0f) = drawWithContent {
+    drawContent()
+    val w = 15.dp.toPx()
+    val x = size.width - w - (9 + inset).dp.toPx()
+    val ribbon = Path().apply { moveTo(x, -9f); lineTo(x + w, -9f); lineTo(x + w, 36.dp.toPx()); lineTo(x + w / 2, 29.dp.toPx()); lineTo(x, 36.dp.toPx()); close() }
+    clipRect {
+        drawPath(ribbon, Blue)
+        drawPath(ribbon, Ink, style = Stroke(LumiShape.border.toPx(), join = StrokeJoin.Miter))
+    }
+}
+
 /** For later: a cover with a bookmark in it, in full colour, because all of it is still to be read. */
 @Composable
-private fun Marked(s: Series, modifier: Modifier) = Box(
-    modifier.border(LumiShape.artLine, Lumi.colors.line).padding(LumiShape.artLine).drawWithContent {
-        drawContent()
-        val w = 15.dp.toPx()
-        val x = size.width - w - 9.dp.toPx()
-        val ribbon = Path().apply { moveTo(x, -9f); lineTo(x + w, -9f); lineTo(x + w, 36.dp.toPx()); lineTo(x + w / 2, 29.dp.toPx()); lineTo(x, 36.dp.toPx()); close() }
-        clipRect {
-            drawPath(ribbon, Blue)
-            drawPath(ribbon, Ink, style = Stroke(LumiShape.border.toPx(), join = StrokeJoin.Miter))
-        }
-    },
-) { AnyArt(s, Modifier.fillMaxSize(), Drawn.Colour) }
+private fun Marked(s: Series, modifier: Modifier) =
+    Box(modifier.border(LumiShape.artLine, Lumi.colors.line).padding(LumiShape.artLine).bookmark()) { AnyArt(s, Modifier.fillMaxSize(), Drawn.Colour) }
 
 /** Covers that wait their turn, one behind the other. The last one saved is in front. */
 @Composable
@@ -316,7 +341,7 @@ private fun Queue(cards: List<SeriesCard>, q: Quad) {
 @Composable
 private fun Lineup(cards: List<SeriesCard>, q: Quad) {
     // Below the caption, also in a panel whose left edge leans.
-    val start = if (q.x > 9f) maxOf(q.local[0].x, q.local[3].x) + 2 else 14f
+    val start = if (q.x > 9f) maxOf(q.local[0].x, q.local[3].x) + 8 else 14f
     cards.take(((q.width - start) / 110).toInt() + 1).forEachIndexed { i, card ->
         AnyArt(card.series, Modifier.offset((start + i * 110).dp, 62.dp).size(100.dp, 150.dp).border(LumiShape.artLine, Lumi.colors.line).padding(LumiShape.artLine), Drawn.Ink)
     }
