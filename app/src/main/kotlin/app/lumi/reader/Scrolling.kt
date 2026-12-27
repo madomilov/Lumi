@@ -57,7 +57,7 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
 
     // Next, previous and the chapter list.
     LaunchedEffect(strip) {
-        snapshotFlow { model.goTo }.collect { if (it != null) { strip.start(it); model.goTo = null } }
+        snapshotFlow { model.goTo }.collect { if (it != null) { if (it.startAt == null) strip.start(it); model.goTo = null } }
     }
     // Starts the next chapter before this one ends.
     LaunchedEffect(strip) {

@@ -195,18 +195,21 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
             goTo = add(chapter, resume = false)
             return
         }
-        sections.toList().forEach(::drop)
-        startingOver()
-        add(chapter, resume = true)
+        startAgain(chapter)
     }
 
     /** Jumps to a chapter from the list: nothing left behind is marked as read, and its saved place is kept. */
     fun jump(chapter: Chapter) {
         auto = false
         controls = true
+        startAgain(chapter)
+    }
+
+    private fun startAgain(chapter: Chapter) {
         sections.toList().forEach(::drop)
         startingOver()
-        add(chapter, resume = true)
+        // To its top, unless it has a place of its own. A chapter that's there at once would otherwise begin as far down as the last one was.
+        goTo = add(chapter, resume = true)
     }
 
     /** Adds the next chapter below the last one. */

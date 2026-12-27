@@ -1,5 +1,6 @@
 package app.lumi.reader
 
+import org.junit.Assert.assertEquals
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,9 +69,9 @@ class ChapterListJumpTest {
         }
     }
 
-    private class FakeReading(parts: AppParts, first: Long) : Reading<FakeSection>(parts, first) {
+    private class FakeReading(parts: AppParts, first: Long, private val counts: Map<Long, Int> = emptyMap()) : Reading<FakeSection>(parts, first) {
         init { start() }
-        override fun make(chapter: Chapter, scope: CoroutineScope) = FakeSection(chapter, scope)
+        override fun make(chapter: Chapter, scope: CoroutineScope) = FakeSection(chapter, scope, counts[chapter.id] ?: 40)
         override suspend fun CoroutineScope.fill(section: FakeSection, resume: Boolean) {
             val c = parts.database.chapters().get(section.chapter.id) ?: section.chapter
             if (resume && c.started) section.startAt = Place(c.page.coerceIn(0, section.count - 1), c.pageOffset)
@@ -197,5 +198,52 @@ class ChapterListJumpTest {
         runBlocking { delay(300) }
 
         assertTrue("tapping Next should still mark Chapter 1 as read", runBlocking { parts.database.chapters().get(ch1.id)!! }.read)
+    }
+
+    /** One that is there at once leaves no moment for the list to start again by itself. */
+    @Test fun aChapterPickedFromTheListOpensAtItsTop() {
+        val (ch1, ch2) = runBlocking {
+            seedChapters(
+                Chapter(seriesId = 0, url = "/1", name = "Chapter 1", number = 1f),
+                Chapter(seriesId = 0, url = "/2", name = "Chapter 2", number = 2f),
+            )
+        }
+        lateinit var model: FakeReading
+        lateinit var strip: FakeStrip
+        lateinit var listState: LazyListState
+
+        rule.setContent {
+            listState = rememberLazyListState()
+            val density = LocalDensity.current
+            model = remember { FakeReading(parts, ch1.id, mapOf(ch1.id to 80, ch2.id to 30)) }
+            strip = remember { FakeStrip(listState, model) }
+            LumiTheme(ThemeChoice.Day) {
+                Box(Modifier.fillMaxSize()) {
+                    Scrolling(model, strip, ReaderSettings(flowIntoNext = false), speed = 0f)
+                    LazyColumn(Modifier.fillMaxSize().onSizeChanged { strip.view = it }.keepsPlace(strip), listState) {
+                        items(strip.items, key = { it.key }) { item ->
+                            Spacer(Modifier.fillMaxWidth().height(with(density) { item.section.itemPx.toDp() }))
+                        }
+                    }
+                }
+            }
+        }
+
+        rule.waitUntil(5_000) { model.sections.firstOrNull()?.ready == true && model.chapters.size == 2 }
+        // Scroll halfway down Chapter 1 (item 40 of 80).
+        rule.runOnUiThread { listState.requestScrollToItem(40, 0) }
+        rule.waitForIdle()
+        assertEquals(40, listState.firstVisibleItemIndex)
+
+        // Pick unread Chapter 2 (30 items) from the chapter list!
+        rule.runOnUiThread { model.jump(ch2) }
+        rule.waitUntil(5_000) { model.sections.singleOrNull()?.chapter?.id == ch2.id && model.sections.single().ready }
+        rule.waitForIdle()
+        runBlocking { delay(300) }
+
+        val landed = listState.firstVisibleItemIndex
+        val ch2Db = runBlocking { parts.database.chapters().get(ch2.id)!! }
+        assertEquals("jumping to unread Chapter 2 must open at index 0, not index $landed", 0, landed)
+        assertFalse("jumping to unread Chapter 2 must NOT mark it read immediately!", ch2Db.read)
     }
 }
