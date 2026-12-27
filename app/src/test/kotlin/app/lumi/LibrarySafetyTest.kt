@@ -1,5 +1,6 @@
 package app.lumi
 
+import app.lumi.data.now
 import app.lumi.data.once
 import app.lumi.data.ahead
 import app.lumi.data.unread
@@ -453,5 +454,14 @@ class LibrarySafetyTest {
         site.list += Triple("/8", 8f, "A")
         assertEquals(listOf(8f), checker.check().found.single().chapters.map { it.number })
         assertEquals(listOf(7f), checker.check { }.found.single().chapters.map { it.number })
+    }
+
+    private val twice = listOf(Triple("/s1/a", 1f, "A"), Triple("/s1/b", 1f, "B"), Triple("/s2/a", 1f, "A"), Triple("/s2/b", 1f, "B"))
+
+    @Test fun aSeasonIsLoadedAlsoWhenAnotherTranslationComesFirst() = runBlocking {
+        site.list = listOf(Triple("/s1/b", 1f, "B"), Triple("/s1/a", 1f, "A"), Triple("/s2/a", 1f, "A"))
+        val all = library.chaptersOnce(series())
+        assertEquals(2, all.unread())
+        assertEquals(listOf("/s1/b", "/s2/a"), ahead(all, null, 5).all.map { it.url })
     }
 }

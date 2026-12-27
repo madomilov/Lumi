@@ -389,8 +389,15 @@ fun List<Chapter>.unread(): Int = filter { !it.read }.groupBy { if (it.number >=
 
 /** Without the copies that other translators made of a chapter that's in it already. */
 fun List<Chapter>.once(): List<Chapter> {
-    val by = HashMap<Float, String?>()
-    return filter { c -> c.number < 0 || c.number !in by && true.also { by[c.number] = c.scanlator } || c.scanlator != null && by[c.number] == c.scanlator }
+    val nth = nth()
+    val seen = HashSet<Pair<Float, Int>>()
+    return filter { it.number < 0 || seen.add(it.number to if (it.scanlator == null) 0 else nth.getValue(it.url)) }
+}
+
+/** By address: how many with the same number and translator come before it. Seasons that count from 1 again have the same number twice. */
+private fun List<Chapter>.nth(): Map<String, Int> {
+    val count = HashMap<Pair<Float, String?>, Int>()
+    return associate { c -> c.url to (count.merge(c.number to c.scanlator, 1, Int::plus)!! - 1) }
 }
 
 /** [unread] are the unread chapters of one series in reading order, and [place] is where the user is. The same rule as [nextUp]. */
