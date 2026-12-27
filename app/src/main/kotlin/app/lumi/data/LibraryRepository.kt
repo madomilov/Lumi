@@ -218,7 +218,7 @@ class LibraryRepository(
             series.copy(
                 inLibrary = true, addedAt = now, lastReadAt = maxOf(series.lastReadAt, now), pace = Pace.Following, goal = 0, ready = false, droppedAt = 0,
                 // As in [begin].
-                checkedAt = if (series.later) 0 else series.checkedAt,
+                checkedAt = series.checkedBefore(now),
             ),
         )
         if (startAt != null || caughtUp) {
@@ -278,8 +278,12 @@ class LibraryRepository(
     /** The day has come: something of it was read. What came out while it waited isn't news, so that isn't told as such. */
     private suspend fun begin(seriesId: Long) {
         val series = seriesDao.get(seriesId)?.takeIf { it.later } ?: return
-        seriesDao.update(series.copy(pace = Pace.Following, lastReadAt = System.currentTimeMillis(), checkedAt = 0))
+        val now = System.currentTimeMillis()
+        seriesDao.update(series.copy(pace = Pace.Following, lastReadAt = now, checkedAt = series.checkedBefore(now)))
     }
+
+    /** 0 for one that waited, so that nothing the next check finds is new. Unless someone just looked: after that there's nothing old left to find. */
+    private fun Series.checkedBefore(now: Long) = if (later && (checkedAt <= addedAt || now - checkedAt !in 0..AN_HOUR)) 0 else checkedAt
 
     /** Lets its chapters pile up until [goal] of them aren't read. */
     suspend fun marinate(seriesId: Long, goal: Int) = db.withTransaction {
@@ -342,6 +346,7 @@ class LibraryRepository(
         /** SQLite on Android 10 takes at most 999 values in one statement. */
         const val SQL_LIMIT = 900
         const val JUST_NOW = 2 * 60_000L
+        const val AN_HOUR = 60 * 60_000L
     }
 }
 
