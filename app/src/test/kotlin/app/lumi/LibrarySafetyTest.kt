@@ -1,5 +1,9 @@
 package app.lumi
 
+import app.lumi.data.once
+import app.lumi.data.ahead
+import app.lumi.data.unread
+import app.lumi.updates.words
 import android.app.Application
 import androidx.datastore.core.DataStoreFactory
 import androidx.room.Room
@@ -52,7 +56,7 @@ class LibrarySafetyTest {
         override val name = "Fake"
         override val supportsLatest = false
         /** Address, number and translator, the oldest first. */
-        var list = chapters(1..6)
+        var list: List<Triple<String, Float, String?>> = chapters(1..6)
         /** A series that doesn't get its answer until [go]. */
         var slow = ""
         val asked = CompletableDeferred<Unit>()
@@ -317,5 +321,137 @@ class LibrarySafetyTest {
         site.list += Triple("/7", 7f, "A")
         assertEquals(1, checker.check().found.size)
         assertTrue(checker.check { }.found.isEmpty())
+    }
+
+    /** Its page looks for chapters when it opens, and so does "Add to library". */
+    private suspend fun waitedAndLookedAt(): Long {
+        val id = series(add = false)
+        library.saveForLater(id)
+        site.list += Triple("/7", 7f, "A")
+        db.series().update(db.series().get(id)!!.copy(checkedAt = 1))
+        delay(5)
+        library.refreshIfOld(id)
+        assertTrue("what came out while it waited isn't new", library.chaptersOnce(id).none { it.fresh })
+        return id
+    }
+
+    @Test fun theFirstNewChapterAfterReadLaterIsTold() = runBlocking {
+        val added = waitedAndLookedAt()
+        library.add(added)
+        site.list += Triple("/8", 8f, "A")
+        assertEquals(listOf(8f), checker.check { }.found.single().chapters.map { it.number })
+    }
+
+    @Test fun theFirstNewChapterAfterStartingToReadIsTold() = runBlocking {
+        val begun = waitedAndLookedAt()
+        library.markRead(library.chaptersOnce(begun).take(1))
+        site.list += Triple("/8", 8f, "A")
+        assertEquals(listOf(8f), checker.check { }.found.single().chapters.map { it.number })
+    }
+
+    @Test fun whatCameOutLongAgoStillIsNoNews() = runBlocking {
+        val id = waitedAndLookedAt()
+        db.series().update(db.series().get(id)!!.copy(checkedAt = System.currentTimeMillis() - 2 * 60 * 60_000L))
+        library.add(id)
+        site.list += Triple("/8", 8f, "A")
+        assertTrue(checker.check { }.found.isEmpty())
+    }
+
+    /** Two translations of chapter 2. The first one is half read and on the phone. */
+    private suspend fun halfRead(): Long {
+        site.list = listOf(Triple("/1", 1f, "A"), Triple("/a2", 2f, "A"), Triple("/b2", 2f, "B"))
+        val id = series()
+        val one = library.chaptersOnce(id)[1]
+        library.savePlace(one, page = 12, offset = .4f, progress = .6f)
+        db.chapters().setDownload(one.id, DownloadState.Done, 1234)
+        return id
+    }
+
+    private fun Chapter.kept() = listOf(page, pageOffset, progress, download)
+    private val halfway = listOf<Any>(12, .4f, .6f, DownloadState.Done)
+
+    @Test fun theHalfReadTranslationIsTheOneThatCounts() = runBlocking {
+        val id = halfRead()
+        site.list = listOf(Triple("/1", 1f, "A"), Triple("/new2", 2f, "C"))
+        library.refresh(id)
+        assertEquals(halfway, library.chaptersOnce(id).single { it.number == 2f }.kept())
+    }
+
+    @Test fun bothTranslationsKeepTheirOwnPlace() = runBlocking {
+        val id = halfRead()
+        site.list = listOf(Triple("/1", 1f, "A"), Triple("/newb2", 2f, "B"), Triple("/newa2", 2f, "A"))
+        library.refresh(id)
+        val (b, a) = library.chaptersOnce(id).drop(1)
+        assertEquals(halfway, a.kept())
+        assertEquals(listOf<Any>(0, 0f, 0f, DownloadState.None), b.kept())
+    }
+
+    @Test fun seasonsKeepTheirOrderAtNewAddresses() = runBlocking {
+        site.list = listOf(Triple("/s1/1", 1f, "A"), Triple("/s2/1", 1f, "A"))
+        val id = series()
+        db.chapters().markRead(listOf(library.chaptersOnce(id)[0].id))
+        site.list = listOf(Triple("/new/s1/1", 1f, "A"), Triple("/new/s2/1", 1f, "A"))
+        library.refresh(id)
+        assertEquals(listOf(true, false), library.chaptersOnce(id).map { it.read })
+    }
+
+    @Test fun twoTranslationsAtOnceAreOneNewChapter() = runBlocking {
+        val id = caughtUp()
+        site.list += listOf(Triple("/7a", 7f, "A"), Triple("/7b", 7f, "B"))
+        assertEquals("A: chapter 7 is out.", checker.check().words())
+        assertEquals(1, library.chaptersOnce(id).count { it.fresh })
+        assertEquals(1, library.chaptersOnce(id).unread())
+    }
+
+    @Test fun anotherSourceCanUseTheSameAddressForAnotherChapter() = runBlocking {
+        site.list = listOf(Triple("/read/1", 1f, "A"), Triple("/read/2", 2f, "A"), Triple("/read/9", 9f, "A"))
+        val id = series()
+        val (_, two, nine) = library.chaptersOnce(id)
+        library.savePlace(two, 12, .4f, .6f)
+        db.chapters().setDownload(two.id, DownloadState.Done, 1234)
+        db.chapters().setDownload(nine.id, DownloadState.Done, 99)
+        site.list = listOf(Triple("/read/2", 1f, "A"), Triple("/read/3", 2f, "A"), Triple("/read/9", 3f, "A"))
+        library.move(id, site, SManga.create().apply { url = "/moved"; title = "A" })
+
+        val after = library.chaptersOnce(id)
+        assertEquals(listOf(1f, 2f, 3f, 9f), after.map { it.number })
+        assertEquals(halfway, after[1].kept())
+        assertEquals(listOf<Any>(0, 0f, 0f, DownloadState.None), after[0].kept())
+        assertEquals("a downloaded one that isn't there any more", nine.id, after[3].id)
+        library.refresh(id)
+        assertEquals(after.map { it.kept() }, library.chaptersOnce(id).map { it.kept() })
+    }
+
+    @Test fun readingOneSeasonLeavesTheOthersAlone() = runBlocking {
+        site.list = listOf(Triple("/s1/1", 1f, "A"), Triple("/s1/2", 2f, "A"), Triple("/s2/1", 1f, "A"))
+        val id = series()
+        val card = suspend { db.series().library().first().single { it.series.id == id }.unread }
+        assertEquals(listOf(3, 3, 3), listOf(db.chapters().unread(id), card(), library.chaptersOnce(id).unread()))
+        library.markRead(library.chaptersOnce(id).take(1))
+        val all = library.chaptersOnce(id)
+        assertEquals(listOf(true, false, false), all.map { it.read })
+        assertEquals(listOf(2, 2, 2), listOf(db.chapters().unread(id), card(), all.unread()))
+        assertEquals("/s2/1", all.after(all[1])?.url)
+        assertEquals(listOf("/s1/2", "/s2/1"), ahead(all.filter { !it.read }, null, 5).all.map { it.url })
+    }
+
+    @Test fun twoTranslationsStillCountAsOne() = runBlocking {
+        site.list = listOf(Triple("/a1", 1f, "A"), Triple("/b1", 1f, "B"), Triple("/a2", 2f, "A"), Triple("/b2", 2f, null))
+        val id = series()
+        assertEquals(listOf(2, 2), listOf(db.chapters().unread(id), library.chaptersOnce(id).unread()))
+        val all = library.chaptersOnce(id)
+        assertEquals("/a2", all.after(all[0])?.url)
+        assertEquals(listOf("/a1", "/a2"), all.once().map { it.url })
+        library.markRead(all.take(1))
+        assertEquals(listOf(true, true, false, false), library.chaptersOnce(id).map { it.read })
+    }
+
+    @Test fun whatWasFoundByHandInBetweenIsNotToldEither() = runBlocking {
+        caughtUp()
+        site.list += Triple("/7", 7f, "A")
+        runCatching { checker.check { error("Android stops it here") } }
+        site.list += Triple("/8", 8f, "A")
+        assertEquals(listOf(8f), checker.check().found.single().chapters.map { it.number })
+        assertEquals(listOf(7f), checker.check { }.found.single().chapters.map { it.number })
     }
 }

@@ -167,6 +167,10 @@ interface ChapterDao {
     """)
     fun watchUnread(): Flow<List<Chapter>>
 
+    /** These were told already, so [foundSince] leaves them out. */
+    @Query("UPDATE chapters SET foundAt = 0 WHERE id IN (:ids)")
+    suspend fun told(ids: List<Long>)
+
     /** New chapters of the library that turned up since [time] and aren't read. */
     @Query("SELECT c.* FROM chapters c JOIN series s ON s.id = c.seriesId WHERE s.inLibrary AND c.fresh AND NOT c.read AND c.foundAt >= :time ORDER BY c.seriesId, c.position")
     suspend fun foundSince(time: Long): List<Chapter>

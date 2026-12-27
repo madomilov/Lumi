@@ -74,7 +74,7 @@ class UpdateChecker(
                     answers.flatMapTo(sortedSetOf()) { it.silent }, answers.sumOf { it.asked },
                     ready.mapNotNull { s -> s.now()?.takeIf { it.pace == Pace.Marinating && it.ready }?.let { Ready(it, db.chapters().unread(it.id)) } },
                 )
-                tell?.invoke(result)
+                if (tell != null) tell(result) else result.found.flatMap { it.chapters }.map { it.id }.chunked(900).forEach { db.chapters().told(it) }
                 settings.updateData { it.copy(lastCheckAt = System.currentTimeMillis()).let { s -> if (tell != null) s.copy(checkingSince = 0, readyBefore = emptySet()) else s } }
                 result
             }
