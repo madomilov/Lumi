@@ -235,7 +235,9 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
     /** Goes on after the reader closes, so the last bit is never lost. */
     fun save(section: S, place: Place, progress: Float) {
         if (section.startAt != null || section.read) return
-        parts.scope.launch { parts.library.savePlace(section.chapter, place.page, place.offset, if (progress < .01f) 0f else progress) }
+        // Opening a chapter isn't starting it. But in a very long one, several screens can be less than a hundredth.
+        val begun = place.page > 0 || progress >= .01f
+        parts.scope.launch { parts.library.savePlace(section.chapter, place.page, place.offset, if (begun) progress else 0f) }
     }
 
     /** For the reading notes: something moved while this chapter was on screen. Null when none is there yet. */
