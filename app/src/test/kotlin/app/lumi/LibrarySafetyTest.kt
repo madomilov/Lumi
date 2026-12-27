@@ -482,7 +482,26 @@ class LibrarySafetyTest {
         assertTrue("it may not be cleared away as one that was read", db.chapters().done().isEmpty())
     }
 
+    @Test fun finishingAnOpenChapterCountsAtItsNewAddress() = runBlocking {
+        site.list = listOf(Triple("/s1/1", 1f, "A"), Triple("/s2/1", 1f, "A"))
+        val id = series()
+        val open = library.chaptersOnce(id).last()
+        site.list = site.list.map { it.copy(first = "/new" + it.first) }
+        library.refresh(id)
+        library.markRead(listOf(open))
+        assertEquals(listOf(false, true), library.chaptersOnce(id).map { it.read })
+        assertEquals(library.chaptersOnce(id).last().id, library.chaptersOnce(id).now(open)?.id)
+    }
+
     private val twice = listOf(Triple("/s1/a", 1f, "A"), Triple("/s1/b", 1f, "B"), Triple("/s2/a", 1f, "A"), Triple("/s2/b", 1f, "B"))
+
+    @Test fun readingASeasonCountsForItsOtherTranslation() = runBlocking {
+        site.list = twice
+        val id = series()
+        library.markRead(library.chaptersOnce(id).take(1))
+        assertEquals(listOf(true, true, false, false), library.chaptersOnce(id).map { it.read })
+        assertEquals(listOf(1, 1), listOf(db.chapters().unread(id), library.chaptersOnce(id).unread()))
+    }
 
     @Test fun twoSeasonsInTwoTranslationsAreTwoNewChapters() = runBlocking {
         site.list = listOf(Triple("/0", 0f, "A"))
@@ -491,6 +510,13 @@ class LibrarySafetyTest {
         assertEquals(listOf("/s1/a", "/s2/a"), checker.check { }.found.single().chapters.map { it.url })
         val card = db.series().library().first().single { it.series.id == id }
         assertEquals(2 to 2, card.fresh to card.unread)
+    }
+
+    @Test fun whenOneTranslationHasMoreSeasonsNothingIsGuessed() = runBlocking {
+        site.list = listOf(Triple("/s2/b", 1f, "B"), Triple("/s1/a", 1f, "A"), Triple("/s2/a", 1f, "A"))
+        val id = series()
+        library.markRead(library.chaptersOnce(id).drop(1).take(1))
+        assertEquals(listOf(false, true, false), library.chaptersOnce(id).map { it.read })
     }
 
     @Test fun aSeasonIsLoadedAlsoWhenAnotherTranslationComesFirst() = runBlocking {

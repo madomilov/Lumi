@@ -352,11 +352,17 @@ class LibraryRepository(
     suspend fun markRead(chapters: List<Chapter>) = chapters.groupBy { it.seriesId }.forEach { (series, some) ->
         val ids = some.mapTo(HashSet()) { it.id }
         val all = chapterDao.of(series)
-        // A number that one translator uses twice says nothing. Some sites count from 1 again in every season.
-        val twice = all.filter { it.scanlator != null }.groupBy { it.number to it.scanlator }.filterValues { it.size > 1 }.keys.mapTo(HashSet()) { it.first }
-        val numbers = some.mapNotNullTo(HashSet()) { c -> c.number.takeIf { it >= 0 && it !in twice } }
-        all.filter { it.id in ids || it.number in numbers }.map { it.id }
-            .chunked(SQL_LIMIT).forEach { chapterDao.markRead(it) }
+        // As in [savePlace], one that was open can have another address by now.
+        val there = all.mapTo(HashSet()) { it.id }
+        some.filter { it.id !in there }.mapNotNullTo(ids) { all.standIn(it)?.id }
+        // Some sites count from 1 again in every season. Then the number alone says nothing, and only translators who have it as often go together.
+        val same = all.filter { it.number >= 0 }.groupBy { it.number }.values.flatMap { by ->
+            val each = by.groupBy { it.scanlator }
+            if (each.none { (who, their) -> who != null && their.size > 1 }) listOf(by)
+            else each.values.filter { it.size > 1 }.groupBy { it.size }.values.flatMap { alike -> alike.first().indices.map { i -> alike.map { it[i] } } }
+        }
+        same.filter { s -> s.any { it.id in ids } }.forEach { s -> s.mapTo(ids) { it.id } }
+        all.map { it.id }.filter { it in ids }.chunked(SQL_LIMIT).forEach { chapterDao.markRead(it) }
         // One that isn't in the library is only kept, and only in backups, once something of it was read.
         if (seriesDao.get(series)?.let { !it.inLibrary && it.lastReadAt == 0L } == true) seriesDao.setLastRead(series, System.currentTimeMillis())
         begin(series)
