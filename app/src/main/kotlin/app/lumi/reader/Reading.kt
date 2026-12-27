@@ -42,6 +42,9 @@ abstract class OpenChapter(val chapter: Chapter, internal val scope: CoroutineSc
     var read by mutableStateOf(chapter.read)
         internal set
 
+    /** The page to go on from can't be shown, and nothing was scrolled since. The exact place on it stays as it was saved. */
+    internal var untouched = false
+
     /** Whether it's known what's in it. Until then something else stands in for it. */
     abstract val ready: Boolean
 
@@ -255,10 +258,10 @@ abstract class Reading<S : OpenChapter>(protected val parts: AppParts, private v
     }
 
     /** Goes on after the reader closes, so the last bit is never lost. */
-    fun save(section: S, place: Place, progress: Float) {
-        if (section.startAt != null || section.read) return
-        // Opening a chapter isn't starting it. But in a very long one, several screens can be less than a hundredth.
-        val begun = place.page > 0 || progress >= .01f
+    fun save(section: S, place: Place, progress: Float, scrolled: Boolean) {
+        if (section.startAt != null || section.read || section.untouched) return
+        // Opening a chapter isn't starting it. But in a very long one, several screens can be less than a hundredth, and all on one page.
+        val begun = place.page > 0 || progress >= .01f || scrolled
         parts.scope.launch { parts.library.savePlace(section.chapter, place.page, place.offset, if (begun) progress else 0f) }
     }
 

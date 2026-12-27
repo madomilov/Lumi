@@ -91,10 +91,13 @@ fun <S : OpenChapter> Scrolling(model: Reading<S>, strip: StripState<S>, prefs: 
             }
         }.distinctUntilChanged().collect { it.forEach(model::finished) }
     }
+    LaunchedEffect(strip) {
+        snapshotFlow { list.isScrollInProgress || moving() || strip.dragging }.filter { it }.collect { model.sections.forEach { it.untouched = false } }
+    }
     fun save() {
         val now = strip.now ?: return
         val s = now.section
-        if (s.ready) model.save(s, s.placeAt(now.y.coerceIn(0f, s.height)), strip.progress(now))
+        if (s.ready) model.save(s, s.placeAt(now.y.coerceIn(0f, s.height)), strip.progress(now), scrolled = now.y > strip.screen * 1.5f)
     }
     LaunchedEffect(strip) { snapshotFlow { strip.now }.debounce(400).collect { save() } }
     // Scrolling by itself never pauses, and Android may close Lumi without a word.

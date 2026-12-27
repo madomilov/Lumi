@@ -213,7 +213,7 @@ fun Strip(model: ReaderModel, strip: PageStrip, prefs: ReaderSettings, end: @Com
             strip.goTo(section, section.tops[start.page])
             val page = section.pages!!.pages[start.page]
             snapshotFlow { section.images[start.page] != null }.let { ready ->
-                val waiting = launch { page.state.filter { it is PageState.Failed }.first(); section.startAt = null }
+                val waiting = launch { page.state.filter { it is PageState.Failed }.first(); section.untouched = true; section.startAt = null }
                 ready.first { it }
                 waiting.cancel()
             }
