@@ -85,9 +85,11 @@ class Downloads(
             sources.entries.map { },
             open.map { },
         )
-        scope.launch { changes.debounce(1_500).collect { plan() } }
+        // Before anything loads, so that no chapter finds pages in its folder that another one left there.
+        val swept = scope.launch { pages.sweep() }
+        scope.launch { swept.join(); changes.debounce(1_500).collect { plan() } }
         scope.launch {
-            pages.sweep()
+            swept.join()
             // Longer than the "Undo" message stays, so an undo always finds its chapters.
             changes.debounce(7_000).collect { clean() }
         }
@@ -232,7 +234,8 @@ class Downloads(
     /** Stops what's loading, waits until it has really stopped, and keeps it that way during [block]. */
     suspend fun <T> whileStill(block: suspend () -> T): T {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
-        return loading.withLock { block() }
+        // Nothing may be planned for the old chapters either. That would queue the new ones that have their numbers.
+        return planning.withLock { loading.withLock { block() } }
     }
 
     /** Forgets everything on the phone, once a restored library has taken its place. */
